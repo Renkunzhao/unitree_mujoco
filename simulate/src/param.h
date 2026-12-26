@@ -14,6 +14,8 @@
 #include <boost/program_options.hpp>
 #include <yaml-cpp/yaml.h>
 
+#include "bed_scene.h"
+
 namespace param
 {
 
@@ -216,6 +218,26 @@ inline struct SimulationConfig
 {
     std::string robot;
     std::filesystem::path robot_scene;
+    std::string bed;
+    std::filesystem::path bed_xml;
+    std::string trampoline_robot_xml;
+    bool ground_foot_001 = false;
+
+    void ApplyBed(const std::string& bed_value, const std::filesystem::path& base_dir)
+    {
+        const Go2BedSpec spec = ResolveGo2Bed(bed_value, base_dir);
+        bed = bed_value;
+        robot_scene = spec.robot_scene;
+        bed_xml = spec.bed_xml;
+        trampoline_robot_xml = spec.robot_xml;
+    }
+
+    void ClearBed()
+    {
+        bed.clear();
+        bed_xml.clear();
+        trampoline_robot_xml.clear();
+    }
 
     int use_joystick;
     std::string joystick_type;
@@ -249,13 +271,23 @@ inline struct SimulationConfig
     void load_from_yaml(const std::filesystem::path& filename,
                         std::optional<bool> depth_camera_override,
                         std::optional<std::filesystem::path> eval_override =
-                            std::nullopt)
+                            std::nullopt,
+                        std::optional<std::string> bed_override = std::nullopt)
     {
         try
         {
             auto cfg = YAML::LoadFile(filename.string());
             robot = cfg["robot"].as<std::string>();
             robot_scene = cfg["robot_scene"].as<std::string>();
+            ClearBed();
+            if (cfg["bed"])
+            {
+                const std::string bed_value = cfg["bed"].as<std::string>();
+                if (!bed_value.empty())
+                {
+                    ApplyBed(bed_value, std::filesystem::absolute(filename).parent_path());
+                }
+            }
             use_joystick = cfg["use_joystick"].as<int>();
             joystick_type = cfg["joystick_type"].as<std::string>();
             joystick_device = cfg["joystick_device"].as<std::string>();
@@ -288,6 +320,19 @@ inline struct SimulationConfig
                 if (eval["robot_scene"])
                 {
                     robot_scene = eval["robot_scene"].as<std::string>();
+                    ClearBed();
+                }
+                if (eval["bed"])
+                {
+                    const std::string bed_value = eval["bed"].as<std::string>();
+                    if (!bed_value.empty())
+                    {
+                        ApplyBed(bed_value, std::filesystem::absolute(eval_path).parent_path());
+                    }
+                    else
+                    {
+                        ClearBed();
+                    }
                 }
                 // Deprecated boolean alias for episode_monitor: beam.
                 if (eval["beam_monitor"].as<bool>(false))
@@ -344,6 +389,11 @@ inline struct SimulationConfig
             }
 
             validate_motor_curve_config(motor_curve);
+
+            if (bed_override && !bed_override->empty())
+            {
+                ApplyBed(*bed_override, std::filesystem::current_path());
+            }
 
             const auto camera = cfg["depth_camera"];
             depth_camera.enabled = depth_camera_override
@@ -444,6 +494,10 @@ inline po::variables_map helper(int argc, char** argv, const std::filesystem::pa
          "Task overlay YAML applied after --config (path relative to the current directory)")
         ("robot,r", po::value<std::string>(&config.robot), "Robot type; -r go2")
         ("scene,s", po::value<std::filesystem::path>(&config.robot_scene), "Robot scene file; -s scene_terrain.xml")
+        ("bed", po::value<std::string>(),
+         "Go2 surface: path to a bed .xml file, ground, or ground_001")
+        ("ground-foot-001", po::value<bool>(&config.ground_foot_001)->implicit_value(true),
+         "Use go2_trampoline.xml on a rigid ground scene")
         ("depth-camera", po::value<bool>(&config.depth_camera.enabled)->implicit_value(true),
          "Enable the configured ROS 2 depth camera")
         ("no-viewer", po::value<bool>(&config.no_viewer)->implicit_value(true),
@@ -488,14 +542,28 @@ inline po::variables_map helper(int argc, char** argv, const std::filesystem::pa
         std::cout << desc << std::endl;
         std::exit(0);
     }
+    if (vm.count("bed") && vm.count("scene"))
+    {
+        throw std::runtime_error("Specify at most one of --bed and --scene (-s)");
+    }
     config.load_from_yaml(
         vm.count("config") ? vm["config"].as<std::filesystem::path>() : default_config,
         vm.count("depth-camera") ? std::optional<bool>(vm["depth-camera"].as<bool>())
                                  : std::nullopt,
         vm.count("eval") ? std::optional<std::filesystem::path>(
                                vm["eval"].as<std::filesystem::path>())
-                         : std::nullopt);
+                         : std::nullopt,
+        vm.count("bed") ? std::optional<std::string>(vm["bed"].as<std::string>())
+                        : std::nullopt);
     po::notify(vm);
+    if (vm.count("scene"))
+    {
+        config.ClearBed();
+    }
+    if (config.ground_foot_001 && config.bed_xml.empty())
+    {
+        config.trampoline_robot_xml = "go2_trampoline.xml";
+    }
     if (vm.count("robot") && config.robot != "go2" && !vm.count("motor-curve"))
     {
         config.motor_curve.enabled = false;

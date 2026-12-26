@@ -132,10 +132,13 @@ c++ 仿真器的配置文件位于 `/simulate/config.yaml` 中：
 默认 `config.yaml` 使用 `eval: ""`，因此普通启动既没有任务监控器，也不提供 reset 服务。
 
 任务选择与机器人配置分离：`--config` 选择机器人（默认 `config.yaml`，Go2 用
-`config/go2.yaml`，后者包含硬件模型和相机标定），`--eval` 应用任务覆盖。推荐蹦床
-部署基线是 `--config simulate/config/go2.yaml --eval simulate/config/eval_trampoline.yaml`：
-`scene_trampoline.xml` + `go2.xml`，2 ms、PGS、implicitfast；模型质量 16.514412 kg，源码同一行记录的
-硬件质量是 16.45 kg（`unitree_robots/go2/go2.xml:67`），两者不可与更轻的训练资产混用。
+`config/go2.yaml`，后者包含硬件模型和相机标定），`--eval` 应用任务覆盖。Go2 使用
+`--config simulate/config/go2.yaml --eval simulate/config/eval_go2.yaml`：平地。可选参数：
+
+- `--bed <文件.xml>`：把仓库外的床插入 `scene_trampoline.xml`，并使用 `go2_trampoline.xml`。文件里只有床，
+  不含机器人和 `<option>`。文件不存在会报错退出；日志记录路径和 `sha1sum`。`beds/disc3_3x3.xml` 是简单示例。
+- `--bed ground`、`--bed ground_001`：平地，后者使用 `go2_trampoline.xml`。
+- `--record-video <文件.mp4>`：离屏录制视频，需要 `ffmpeg`。
 ```yaml
 # 仿真器加载的机器人名称
 # "go2", "b2", "b2w", "h1"

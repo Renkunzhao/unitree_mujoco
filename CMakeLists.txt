@@ -106,13 +106,23 @@ target_include_directories(jstest PRIVATE simulate/src/joystick)
 if(BUILD_TESTING)
   enable_testing()
   add_executable(scene_smoke test/scene_smoke.cc)
-  target_include_directories(scene_smoke PRIVATE "${MUJOCO_DIR}/include")
+  target_include_directories(scene_smoke PRIVATE simulate/src "${MUJOCO_DIR}/include")
   target_link_libraries(scene_smoke "${MUJOCO_LIBRARY}")
   file(GLOB scene_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/*/scene*.xml")
   foreach(scene IN LISTS scene_files)
     file(RELATIVE_PATH scene_name "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots" "${scene}")
     string(REPLACE "/" "_" scene_name "${scene_name}")
     add_test(NAME "scene_${scene_name}" COMMAND scene_smoke "${scene}")
+  endforeach()
+  file(GLOB go2_bed_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/go2/beds/*.xml")
+  foreach(bed_file IN LISTS go2_bed_files)
+    get_filename_component(bed_filename "${bed_file}" NAME)
+    add_test(
+      NAME "bed_go2_${bed_filename}"
+      COMMAND scene_smoke --trampoline-bed
+        "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/go2/scene_trampoline.xml"
+        "${bed_file}"
+    )
   endforeach()
 
   add_executable(motor_curve_test
@@ -143,7 +153,7 @@ install(FILES
   simulate/config.yaml
   simulate/config/go2.yaml
   simulate/config/eval_beam.yaml
-  simulate/config/eval_trampoline.yaml
+  simulate/config/eval_go2.yaml
   simulate/camera_profiles.yaml
   DESTINATION share/${PROJECT_NAME}/config
 )

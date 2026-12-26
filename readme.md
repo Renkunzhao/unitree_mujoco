@@ -138,12 +138,15 @@ by the client.
 
 Task selection is separate from the robot profile: `--config` selects the robot
 (default `config.yaml`, or `config/go2.yaml` for the Go2 hardware model and camera
-calibration) and `--eval` applies a task overlay. The recommended trampoline
-baseline is `--config simulate/config/go2.yaml --eval simulate/config/eval_trampoline.yaml`:
-`scene_trampoline.xml` with `go2.xml`, 2 ms, PGS, implicitfast. Its model
-mass is 16.514412 kg while the source comment records a hardware mass of 16.45 kg
-(`unitree_robots/go2/go2.xml:67`); this provenance is not interchangeable with the
-lighter training asset.
+calibration) and `--eval` applies a task overlay. For Go2, use
+`--config simulate/config/go2.yaml --eval simulate/config/eval_go2.yaml`: flat ground. Options:
+
+- `--bed <file.xml>` inserts a bed kept outside this repository into `scene_trampoline.xml`
+  and uses `go2_trampoline.xml`. The file contains only the bed: no robot, no `<option>`.
+  A missing file is an error; the path and its `sha1sum` are logged. `beds/disc3_3x3.xml`
+  is a simple example.
+- `--bed ground` and `--bed ground_001` select flat ground, the latter with `go2_trampoline.xml`.
+- `--record-video <file.mp4>` records the scene offscreen (needs `ffmpeg`).
 ```yaml
 # Robot name loaded by the simulator
 # "go2", "b2", "b2w", "h1"

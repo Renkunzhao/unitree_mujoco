@@ -1,0 +1,7 @@
+# Standard Go2 evaluation overlay: flat ground.
+#   ros2 run unitree_mujoco unitree_mujoco --config simulate/config/go2.yaml --eval simulate/config/eval_go2.yaml
+# Load a bed kept outside this repository:
+#   ... --bed /path/to/bed.xml
+bed: "ground"
+episode_services: true
+episode_timeout_s: 25.0

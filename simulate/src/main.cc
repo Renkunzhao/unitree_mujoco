@@ -342,58 +342,100 @@ namespace
     }
     else
     {
-      if (!param::config.max_payload_count)
+      std::unique_ptr<param::ScopedMjVfs> bed_vfs;
+      const mjVFS* vfs_ptr = nullptr;
+      if (!param::config.bed_xml.empty() &&
+          std::filesystem::path(filename) == param::config.robot_scene)
       {
-        mnew = mj_loadXML(filename, nullptr, loadError, kErrorLength);
+        try
+        {
+          param::Go2BedSpec bed_spec;
+          bed_spec.robot_scene = param::config.robot_scene;
+          bed_spec.bed_xml = param::config.bed_xml;
+          bed_spec.robot_xml = param::config.trampoline_robot_xml;
+          const std::string scene_xml =
+              param::BuildGo2TrampolineSceneXml(param::config.robot_scene, bed_spec);
+          bed_vfs = std::make_unique<param::ScopedMjVfs>();
+          bed_vfs->AddBuffer(filename, scene_xml);
+          vfs_ptr = bed_vfs->get();
+        }
+        catch (const std::exception& error)
+        {
+          mju::strcpy_arr(loadError, error.what());
+        }
       }
-      else
+      else if (param::config.bed_xml.empty() &&
+               !param::config.trampoline_robot_xml.empty() &&
+               param::config.trampoline_robot_xml != "go2.xml" &&
+               std::filesystem::path(filename) == param::config.robot_scene)
       {
-        mjSpec* spec = mj_parseXML(
-            filename, nullptr, loadError, kErrorLength);
-        if (spec)
+        try
         {
-          try
-          {
-            payload::AddPayloadSlots(spec);
-          }
-          catch (const std::exception& error)
-          {
-            mju::strcpy_arr(loadError, error.what());
-          }
+          const std::string scene_xml = param::BuildGo2GroundSceneXml(
+              param::config.robot_scene, param::config.trampoline_robot_xml);
+          bed_vfs = std::make_unique<param::ScopedMjVfs>();
+          bed_vfs->AddBuffer(filename, scene_xml);
+          vfs_ptr = bed_vfs->get();
         }
-        if (spec && !loadError[0])
+        catch (const std::exception& error)
         {
-          mnew = mj_compile(spec, nullptr);
-          const char* compile_error = mjs_getError(spec);
-          if (compile_error && compile_error[0])
-          {
-            mju::strcpy_arr(loadError, compile_error);
-          }
+          mju::strcpy_arr(loadError, error.what());
         }
-        if (spec)
+      }
+      if (!loadError[0])
+      {
+        if (!param::config.max_payload_count)
         {
-          mj_deleteSpec(spec);
+          mnew = mj_loadXML(filename, vfs_ptr, loadError, kErrorLength);
         }
-        if (mnew)
+        else
         {
-          try
+          mjSpec* spec = mj_parseXML(filename, vfs_ptr, loadError, kErrorLength);
+          if (spec)
           {
-            current_payload = payload::SamplePayload(*param::config.max_payload_count, payload_random);
-            payload::ApplyPayload(mnew, *current_payload);
-            const std::unique_ptr<mjData, decltype(&mj_deleteData)> scratch(
-                mj_makeData(mnew), mj_deleteData);
-            if (!scratch)
+            try
             {
-              throw std::runtime_error("Failed to allocate payload initialization data");
+              payload::AddPayloadSlots(spec);
             }
-            mj_setConst(mnew, scratch.get());
-            LogPayload(0);
+            catch (const std::exception& error)
+            {
+              mju::strcpy_arr(loadError, error.what());
+            }
           }
-          catch (const std::exception& error)
+          if (spec && !loadError[0])
           {
-            mju::strcpy_arr(loadError, error.what());
-            mj_deleteModel(mnew);
-            mnew = nullptr;
+            mnew = mj_compile(spec, vfs_ptr);
+            const char* compile_error = mjs_getError(spec);
+            if (compile_error && compile_error[0])
+            {
+              mju::strcpy_arr(loadError, compile_error);
+            }
+          }
+          if (spec)
+          {
+            mj_deleteSpec(spec);
+          }
+          if (mnew)
+          {
+            try
+            {
+              current_payload = payload::SamplePayload(*param::config.max_payload_count, payload_random);
+              payload::ApplyPayload(mnew, *current_payload);
+              const std::unique_ptr<mjData, decltype(&mj_deleteData)> scratch(
+                  mj_makeData(mnew), mj_deleteData);
+              if (!scratch)
+              {
+                throw std::runtime_error("Failed to allocate payload initialization data");
+              }
+              mj_setConst(mnew, scratch.get());
+              LogPayload(0);
+            }
+            catch (const std::exception& error)
+            {
+              mju::strcpy_arr(loadError, error.what());
+              mj_deleteModel(mnew);
+              mnew = nullptr;
+            }
           }
         }
       }
@@ -875,6 +917,15 @@ void PhysicsThread(mj::Simulate *sim, const char *filename, bool viewer_enabled)
           throw std::runtime_error("MuJoCo model has neither torso_link nor base_link");
         }
         param::config.band_attached_link = 6 * body_id;
+        if (!param::config.bed_xml.empty())
+        {
+          RCLCPP_INFO(
+              robot_node->get_logger(),
+              "Bed scene assembled in memory: robot=%s bed=%s sha1=%s",
+              param::config.trampoline_robot_xml.c_str(),
+              param::config.bed_xml.c_str(),
+              param::FileSha1(param::config.bed_xml).c_str());
+        }
         motor_curve = std::make_unique<MotorCurveLimiter>(
             MotorCurveLimiter::FromModel(m, param::config.motor_curve));
         if (motor_curve->enabled())
