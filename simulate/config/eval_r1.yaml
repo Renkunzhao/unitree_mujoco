@@ -8,7 +8,7 @@
 #   the feet touch the ground lightly (0.78 m would leave them ~2 cm above it).
 # - /start_episode (sent right after START hands over to the policy) ramps the band force to zero
 #   over release_s of sim time, imitating a gantry being lowered, then disables the band.
-# Both values are 建议值，未经用户确认; they only affect the hoist, not robot/contact physics.
+# Both values are estimates; they only affect the hoist, not robot/contact physics.
 episode_services: true
 episode_timeout_s: 120.0
 elastic_band:

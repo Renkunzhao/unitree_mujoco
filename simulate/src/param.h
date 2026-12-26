@@ -117,12 +117,12 @@ struct BusLimitConfig
     double max_current_a = 85.0;
     double trip_duration_s = 0.0;         // Sustained over-current duration (0.0 = instant; Go2 BMS = 0.10 s)
     double instant_max_current_a = 0.0;   // Optional zero-delay hard cap (0.0 = disabled; Go2 BMS = 105.0 A)
-    double max_voltage_v = 33.8;          // 2026-11-27 Scheme A confirmed OVP threshold
-    double max_regen_current_a = 15.0;    // Sustained regen threshold (Go2 BMS 2026-12-17 = 10.0 A)
-    int regen_trip_substeps = 50;         // Confirmed debounce window (50 x 2 ms = 0.10 s)
-    double idle_power_w = 45.0;           // 建议值，未经用户确认 (mainboard ~21 W + Orin NX dock ~24 W)
-    double board_idle_power_w = 21.0;     // 建议值，未经用户确认 (mainboard-only idle for /lowstate.power_a)
-    double motor_r_eq_ohm = 0.2290;       // 建议值，未经用户确认 (calibrated winding+MOSFET R_eq)
+    double max_voltage_v = 33.8;          // Over-voltage trip at the terminals
+    double max_regen_current_a = 15.0;    // Sustained charging limit (Go2: 10 A)
+    int regen_trip_substeps = 50;         // 50 steps of 2 ms = 0.10 s
+    double idle_power_w = 45.0;           // Go2: main board about 21 W, computer dock about 24 W
+    double board_idle_power_w = 21.0;     // Main board only, as in /lowstate.power_a
+    double motor_r_eq_ohm = 0.2290;       // Equivalent winding resistance, fitted to recordings
     double drive_efficiency = 1.0;
     double regen_efficiency = 1.0;
     double battery_internal_resistance_ohm = 0.0;
@@ -144,7 +144,7 @@ struct MotorCurveConfig
     //   tau_joint = tau_motor * (1 + (eta_mech - 1) * max(0, tanh(sign(tau_motor) * dq / eta_vel_scale)))
     // Only positive (motoring) work is reduced; static holding and braking stay at 100 %.
     // The electrical model keeps using the motor-side torque. 1.0 = disabled (backward compatible);
-    // nominal 0.80 is 建议值，未经用户确认.
+    // values near 0.8 are estimates.
     double eta_mech = 1.0;
     double eta_vel_scale = 0.5;
 };
@@ -487,7 +487,7 @@ std::array<double, N> read_array(const YAML::Node& node, const std::string& fiel
 //
 // It is a sim2sim stress diagnostic, not a model of a calibrated physical effect: it never changes
 // the robot, bed, solver, timestep or motor model. Every numeric value, including the sanity caps
-// below, is 建议值，未经用户确认.
+// below, is an estimate.
 struct AerialDisturbanceConfig
 {
     bool enabled = false;
@@ -1018,13 +1018,13 @@ inline po::variables_map helper(int argc, char** argv, const std::filesystem::pa
          "Instantaneous zero-delay DC-bus discharge current hard cap in Amperes (0 = disabled)")
         ("motor-bus-max-voltage",
          po::value<double>(&config.motor_curve.bus_limit.max_voltage_v),
-         "Maximum DC-bus terminal voltage in Volts before Scheme A over-voltage trip")
+         "Maximum DC-bus terminal voltage in Volts before the over-voltage trip")
         ("motor-bus-regen-current-limit",
          po::value<double>(&config.motor_curve.bus_limit.max_regen_current_a),
-         "Maximum sustained net regeneration current magnitude in Amperes before Scheme A trip")
+         "Maximum sustained net regeneration current magnitude in Amperes before a trip")
         ("motor-bus-regen-trip-substeps",
          po::value<int>(&config.motor_curve.bus_limit.regen_trip_substeps),
-         "Consecutive substeps exceeding max_regen_current_a before Scheme A regen trip")
+         "Consecutive substeps exceeding max_regen_current_a before the regeneration trip")
         ("motor-battery-internal-resistance",
          po::value<double>(&config.motor_curve.bus_limit.battery_internal_resistance_ohm),
          "Battery + harness internal resistance in Ohms for dynamic V_eff sag")

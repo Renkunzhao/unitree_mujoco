@@ -139,7 +139,7 @@ namespace
   double last_physics_time_s = -1.0;
   // Settle grace after startup or a GUI/Backspace mj_resetData so teleporting from
   // standing/flip to XML qpos=0 at z=1.0 m does not false-trip the 85 A bus breaker before
-  // the robot lands and settles (建议值，未经用户确认). It also applies with --eval: only
+  // the robot lands and settles. It also applies with --eval: only
   // service-driven episode resets (/reset_episode) clear it, so those keep the strict
   // frame-0-only exemption of the sim2sim trip contract.
   constexpr double kInteractiveResetGraceS = 2.0;

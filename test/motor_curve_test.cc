@@ -262,7 +262,7 @@ void TestYamlLoading(const std::filesystem::path& config_path, const std::filesy
 void TestReferenceEnvelopePoints()
 {
   const MotorActuatorSpec calf_28p8{0, 0, 1.0, 45.43, 127.15, 18.07};
-  // 28.8 V calf dc_motor checkpoints from actuator_verification.json / go2_motor_characteristics_zh.tex
+  // Checkpoints of the calf motor at 28.8 V
   CheckNear(MotorCurveLimiter::ClipTorque(60.0, 0.0, calf_28p8, MotorCurveMode::kDcMotor),
             45.43, 1e-6, "calf 28.8V stall box");
   CheckNear(MotorCurveLimiter::ClipTorque(45.43, 11.6126, calf_28p8, MotorCurveMode::kDcMotor),
@@ -646,7 +646,7 @@ void TestBusLimitTripAndClamp(
     CheckNear(d->ctrl[0], 0.0, 1e-9, "debounced trip zeroes ctrl");
   }
 
-  // 2b. 2026-12-17 EST BMS rule: 85 A x 100 ms sustained + 105 A instant cap + -10 A x 100 ms regen
+  // 2b. Battery limits: 85 A x 100 ms sustained + 105 A instant cap + -10 A x 100 ms regen
   {
     param::MotorCurveConfig bms_cfg = bus_base_cfg;
     bms_cfg.bus_voltage_v = 32.25;
@@ -930,7 +930,7 @@ void TestBusLimitTripAndClamp(
       throw std::runtime_error("Expected per-motor I_bus telemetry to reflect regen load");
     }
 
-    // 3f. Scheme A over-voltage trip (V_eff > 33.8 V at 32.8 V V_oc under strong regen)
+    // 3f. Over-voltage trip (V_eff > 33.8 V at 32.8 V V_oc under strong regen)
     param::MotorCurveConfig ovp_cfg = sag036_cfg;
     ovp_cfg.bus_voltage_v = 32.8;
     MotorCurveLimiter ovp_limiter = MotorCurveLimiter::FromModel(m.get(), ovp_cfg);
@@ -943,7 +943,7 @@ void TestBusLimitTripAndClamp(
     // allow_trip=false (frame 0 guard) must exempt even >33.8 V regen
     if (ovp_limiter.Apply(d.get(), 0.002, false) || ovp_limiter.bus_tripped())
     {
-      throw std::runtime_error("allow_trip=false must exempt Scheme A OVP trip on frame 0");
+      throw std::runtime_error("allow_trip=false must exempt the over-voltage trip on frame 0");
     }
     for (int idx : {2, 5, 8, 11})
     {
@@ -951,7 +951,7 @@ void TestBusLimitTripAndClamp(
     }
     if (!ovp_limiter.Apply(d.get(), 0.002, true) || !ovp_limiter.bus_tripped())
     {
-      throw std::runtime_error("Expected instant Scheme A over-voltage trip above 33.8 V");
+      throw std::runtime_error("Expected instant over-voltage trip above 33.8 V");
     }
     CheckNear(ovp_limiter.last_telemetry().voltage_v, 0.0, 1e-9, "ovp tripped voltage_v == 0");
     if (ovp_limiter.last_telemetry().trip_reason != "regen_overvoltage" ||
@@ -960,7 +960,7 @@ void TestBusLimitTripAndClamp(
       throw std::runtime_error("Expected trip_reason=regen_overvoltage with pre_trip_voltage_v > 33.8 V");
     }
 
-    // 3g. Scheme A sustained regen trip (>10 A for 50 consecutive 2ms substeps) + per-motor & limit telemetry
+    // 3g. Sustained regen trip (>10 A for 50 consecutive 2ms substeps) + per-motor & limit telemetry
     param::MotorCurveConfig sustain_cfg = sag036_cfg;
     sustain_cfg.bus_voltage_v = 28.8;  // stays ~29.6 V < 33.8 V OVP
     MotorCurveLimiter sustain_limiter = MotorCurveLimiter::FromModel(m.get(), sustain_cfg);
