@@ -48,6 +48,7 @@ endif()
 
 add_executable(unitree_mujoco
   simulate/src/main.cc
+  simulate/src/aerial_disturbance.cc
   simulate/src/beam_episode_monitor.cc
   simulate/src/depth_camera.cc
   simulate/src/depth_noise.cc
@@ -143,6 +144,27 @@ if(BUILD_TESTING)
     COMMAND motor_curve_test
       "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/go2/scene.xml"
       "${CMAKE_CURRENT_SOURCE_DIR}/simulate/config/go2.yaml"
+  )
+
+  add_executable(aerial_disturbance_test
+    test/aerial_disturbance_test.cc
+    simulate/src/aerial_disturbance.cc
+  )
+  target_include_directories(aerial_disturbance_test PRIVATE
+    simulate/src
+    "${MUJOCO_DIR}/include"
+  )
+  target_link_libraries(aerial_disturbance_test
+    "${MUJOCO_LIBRARY}"
+    Boost::program_options
+    yaml-cpp::yaml-cpp
+  )
+  add_test(
+    NAME aerial_disturbance_test
+    COMMAND aerial_disturbance_test
+      "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/go2/scene.xml"
+      "${CMAKE_CURRENT_SOURCE_DIR}/simulate/config/go2.yaml"
+      "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/go2/scene_trampoline.xml"
   )
 endif()
 

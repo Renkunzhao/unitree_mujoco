@@ -149,6 +149,8 @@ with the stock motor and battery limits. Options:
 - `--bed ground` and `--bed ground_001` select flat ground, the latter with `go2_trampoline.xml`.
 - `--boost` doubles the motor limits and disables the battery limits.
 - `--record-video <file.mp4>` records the scene offscreen (needs `ffmpeg`).
+- `--aerial-disturbance <spec.yaml>` applies one angular impulse to the trunk in the first
+  spinning flight of each episode. The keys are documented in `simulate/src/param.h`.
 ```yaml
 # Robot name loaded by the simulator
 # "go2", "b2", "b2w", "h1"

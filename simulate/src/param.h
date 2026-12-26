@@ -425,6 +425,134 @@ std::array<double, N> read_array(const YAML::Node& node, const std::string& fiel
     return values;
 }
 
+// Opt-in evaluation-only aerial disturbance, selected with --aerial-disturbance <spec.yaml>.
+// Without that flag nothing is constructed and no physics code path changes.
+//
+// One pure angular impulse (a couple: no net force, so the centre-of-mass path is untouched) acts
+// on `body` the first time, after /start_episode, that the robot has touched nothing but itself for
+// `airborne_delay_s` while `body` spins faster than `min_spin_rate_rad_s`. The impulse is spread
+// over round(duration_s / timestep) physics steps as a constant torque in `frame` ("body": turns
+// with the body; "world": fixed in space) and is cut short if the robot touches the environment
+// again. At most one impulse per episode; /reset_episode re-arms it. There is no randomness.
+//
+// It is a sim2sim stress diagnostic, not a model of a calibrated physical effect: it never changes
+// the robot, bed, solver, timestep or motor model. Every numeric value, including the sanity caps
+// below, is 建议值，未经用户确认.
+struct AerialDisturbanceConfig
+{
+    bool enabled = false;
+    std::string label;                  // free text echoed in the simulator log
+    std::string body = "base_link";
+    std::string frame = "body";         // "body" or "world"
+    std::array<double, 3> angular_impulse_nms{};
+    double duration_s = 0.02;
+    double airborne_delay_s = 0.02;
+    double min_spin_rate_rad_s = 6.0;
+    double contact_force_threshold_n = 1.0;
+};
+
+inline constexpr double kAerialDisturbanceMaxImpulseNms = 20.0;
+inline constexpr double kAerialDisturbanceMaxDurationS = 0.2;
+inline constexpr double kAerialDisturbanceMaxAirborneDelayS = 2.0;
+
+inline void validate_aerial_disturbance_config(const AerialDisturbanceConfig& cfg)
+{
+    const auto is_name = [](const std::string& text) {
+        return text.size() <= 64 && std::all_of(text.begin(), text.end(), [](unsigned char ch) {
+            return std::isalnum(ch) || ch == '_' || ch == '-' || ch == '.' || ch == '+';
+        });
+    };
+    if (!is_name(cfg.label) || cfg.body.empty() || !is_name(cfg.body))
+    {
+        throw std::runtime_error(
+            "aerial_disturbance.label and .body may only use [A-Za-z0-9_.+-] (at most 64 characters; body non-empty)");
+    }
+    if (cfg.frame != "body" && cfg.frame != "world")
+    {
+        throw std::runtime_error("aerial_disturbance.frame must be 'body' or 'world'");
+    }
+    double norm_sq = 0.0;
+    for (const double value : cfg.angular_impulse_nms)
+    {
+        if (!std::isfinite(value))
+        {
+            throw std::runtime_error("aerial_disturbance.angular_impulse_nms contains a non-finite value");
+        }
+        norm_sq += value * value;
+    }
+    const double norm = std::sqrt(norm_sq);
+    if (norm > kAerialDisturbanceMaxImpulseNms || (cfg.enabled && norm <= 0.0))
+    {
+        throw std::runtime_error(
+            "aerial_disturbance.angular_impulse_nms must be non-zero when enabled and at most " +
+            std::to_string(kAerialDisturbanceMaxImpulseNms) + " N m s");
+    }
+    if (!std::isfinite(cfg.duration_s) || cfg.duration_s <= 0.0 ||
+        cfg.duration_s > kAerialDisturbanceMaxDurationS)
+    {
+        throw std::runtime_error(
+            "aerial_disturbance.duration_s must lie in (0, " +
+            std::to_string(kAerialDisturbanceMaxDurationS) + "] s");
+    }
+    if (!std::isfinite(cfg.airborne_delay_s) || cfg.airborne_delay_s < 0.0 ||
+        cfg.airborne_delay_s > kAerialDisturbanceMaxAirborneDelayS)
+    {
+        throw std::runtime_error(
+            "aerial_disturbance.airborne_delay_s must lie in [0, " +
+            std::to_string(kAerialDisturbanceMaxAirborneDelayS) + "] s");
+    }
+    if (!std::isfinite(cfg.min_spin_rate_rad_s) || cfg.min_spin_rate_rad_s < 0.0 ||
+        !std::isfinite(cfg.contact_force_threshold_n) || cfg.contact_force_threshold_n < 0.0)
+    {
+        throw std::runtime_error(
+            "aerial_disturbance.min_spin_rate_rad_s and .contact_force_threshold_n must be finite and non-negative");
+    }
+}
+
+// Strict: `enabled` is required and unknown keys are rejected, so a typo cannot silently fall back
+// to a default.
+inline void load_aerial_disturbance_yaml(const YAML::Node& node, AerialDisturbanceConfig& cfg)
+{
+    if (!node || !node.IsMap())
+    {
+        throw std::runtime_error("aerial_disturbance must be a YAML map");
+    }
+    static constexpr std::array<const char*, 9> kKeys{
+        "enabled", "label", "body", "frame", "angular_impulse_nms", "duration_s",
+        "airborne_delay_s", "min_spin_rate_rad_s", "contact_force_threshold_n"};
+    for (const auto& item : node)
+    {
+        const std::string key = item.first.as<std::string>();
+        if (std::none_of(kKeys.begin(), kKeys.end(), [&key](const char* known) { return key == known; }))
+        {
+            throw std::runtime_error("aerial_disturbance: unknown key '" + key + "'");
+        }
+    }
+    if (!node["enabled"])
+    {
+        throw std::runtime_error("aerial_disturbance.enabled is required");
+    }
+    AerialDisturbanceConfig loaded;
+    loaded.enabled = node["enabled"].as<bool>();
+    if (node["label"]) loaded.label = node["label"].as<std::string>();
+    if (node["body"]) loaded.body = node["body"].as<std::string>();
+    if (node["frame"]) loaded.frame = node["frame"].as<std::string>();
+    if (node["angular_impulse_nms"])
+    {
+        loaded.angular_impulse_nms =
+            read_array<3>(node["angular_impulse_nms"], "aerial_disturbance.angular_impulse_nms");
+    }
+    if (node["duration_s"]) loaded.duration_s = node["duration_s"].as<double>();
+    if (node["airborne_delay_s"]) loaded.airborne_delay_s = node["airborne_delay_s"].as<double>();
+    if (node["min_spin_rate_rad_s"]) loaded.min_spin_rate_rad_s = node["min_spin_rate_rad_s"].as<double>();
+    if (node["contact_force_threshold_n"])
+    {
+        loaded.contact_force_threshold_n = node["contact_force_threshold_n"].as<double>();
+    }
+    validate_aerial_disturbance_config(loaded);
+    cfg = loaded;
+}
+
 inline struct SimulationConfig
 {
     std::string robot;
@@ -478,6 +606,7 @@ inline struct SimulationConfig
     std::int64_t payload_seed = 42;
 
     MotorCurveConfig motor_curve;
+    AerialDisturbanceConfig aerial_disturbance;
     DepthCameraConfig depth_camera;
 
     std::filesystem::path record_video;
@@ -520,6 +649,8 @@ inline struct SimulationConfig
             episode_services = cfg["episode_services"].as<bool>(false);
             inertial_gt = cfg["inertial_gt"].as<bool>(false);
             load_motor_curve_yaml(cfg["motor_curve"], motor_curve);
+            // Never read from the robot config or the task overlay: only --aerial-disturbance sets it.
+            aerial_disturbance = AerialDisturbanceConfig{};
 
             // The YAML `eval` field is relative to the config file; a CLI
             // --eval path keeps normal command-line semantics (current dir).
@@ -777,6 +908,8 @@ inline po::variables_map helper(int argc, char** argv, const std::filesystem::pa
          "Positive-work mechanical transmission efficiency in (0, 1] (1.0 = off)")
         ("eta-vel-scale", po::value<double>(&config.motor_curve.eta_vel_scale),
          "Joint-speed scale (rad/s) of the tanh gate of --eta-mech (default 0.5)")
+        ("aerial-disturbance", po::value<std::filesystem::path>(),
+         "Opt-in evaluation-only spec YAML: one angular impulse on the trunk in the first spinning flight of each episode (default: none)")
         ("motor-override-xml-ctrlrange",
          po::value<bool>(&config.motor_curve.override_xml_ctrlrange)->implicit_value(true),
          "Allow motor_curve effort_limit to override XML actuator ctrlrange/forcerange")
@@ -877,6 +1010,26 @@ inline po::variables_map helper(int argc, char** argv, const std::filesystem::pa
     if (config.episode_monitor != "" && config.episode_monitor != "beam")
     {
         throw std::runtime_error("episode_monitor must be empty or 'beam'");
+    }
+    if (vm.count("aerial-disturbance"))
+    {
+        const auto spec_path = vm["aerial-disturbance"].as<std::filesystem::path>();
+        try
+        {
+            load_aerial_disturbance_yaml(YAML::LoadFile(spec_path.string()), config.aerial_disturbance);
+        }
+        catch (const std::exception& error)
+        {
+            throw std::runtime_error(
+                "--aerial-disturbance " + spec_path.string() + ": " + error.what());
+        }
+    }
+    if (config.aerial_disturbance.enabled && !config.episode_services &&
+        config.episode_monitor.empty())
+    {
+        throw std::runtime_error(
+            "aerial_disturbance needs episode services (episode_services: true): "
+            "/reset_episode arms it and /start_episode lets it fire");
     }
     if (config.payload_mode == "resample" &&
         (!config.max_payload_count || config.episode_monitor != "beam"))

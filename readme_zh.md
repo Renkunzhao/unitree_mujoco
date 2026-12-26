@@ -140,6 +140,7 @@ c++ 仿真器的配置文件位于 `/simulate/config.yaml` 中：
 - `--bed ground`、`--bed ground_001`：平地，后者使用 `go2_trampoline.xml`。
 - `--boost`：电机上限加倍，并关闭电池限制。
 - `--record-video <文件.mp4>`：离屏录制视频，需要 `ffmpeg`。
+- `--aerial-disturbance <配置.yaml>`：每个回合第一次翻转腾空时，对机身施加一次角冲量。字段说明见 `simulate/src/param.h`。
 ```yaml
 # 仿真器加载的机器人名称
 # "go2", "b2", "b2w", "h1"

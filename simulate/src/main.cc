@@ -39,6 +39,7 @@
 #include <mujoco/mujoco.h>
 #include <rclcpp/rclcpp.hpp>
 #include "simulate.h"
+#include "aerial_disturbance.h"
 #include "array_safety.h"
 #include "depth_camera.h"
 #include "episode_manager.h"
@@ -127,6 +128,8 @@ namespace
   std::unique_ptr<EpisodeManager> episode_manager;
   std::unique_ptr<inertial_gt::Publisher> inertial_gt_publisher;
   std::unique_ptr<MotorCurveLimiter> motor_curve;
+  // Null unless --aerial-disturbance selected an enabled spec (evaluation-only, see param.h).
+  std::unique_ptr<AerialDisturbance> aerial_disturbance;
   std::mutex model_mutex;
   std::mt19937 payload_random;
   std::optional<payload::Sample> current_payload;
@@ -574,6 +577,10 @@ namespace
             depth_camera ? depth_camera->ResetAndCapture(d, reset_stamp) : 0;
         const std::uint64_t episode_id =
             episode_manager->Reset(d, reset_stamp, depth_generation);
+        if (aerial_disturbance)
+        {
+          aerial_disturbance->Reset(d, episode_id);
+        }
         if (current_payload)
         {
           LogPayload(episode_id);
@@ -630,6 +637,10 @@ namespace
       if (motor_curve)
       {
         motor_curve->Reset();
+      }
+      if (aerial_disturbance)
+      {
+        aerial_disturbance->Disarm(d);
       }
       reset_frame0_guard = true;
       manual_reset_grace = true;
@@ -689,6 +700,30 @@ namespace
       {
         robot_bridge->SetBusTelemetry(motor_curve->last_telemetry());
       }
+    }
+  }
+
+  // Evaluation-only: advances the aerial disturbance right before a physics step and logs the
+  // start and end of its impulse window. A no-op unless --aerial-disturbance enabled it.
+  void ApplyAerialDisturbanceForStep()
+  {
+    if (!aerial_disturbance)
+    {
+      return;
+    }
+    const auto transition = aerial_disturbance->BeforeStep(
+        m, d, episode_manager && episode_manager->running());
+    if (transition == AerialDisturbance::Transition::kStarted)
+    {
+      RCLCPP_INFO(
+          robot_node->get_logger(), "[aerial_disturbance] %s",
+          aerial_disturbance->StartJson().c_str());
+    }
+    else if (transition == AerialDisturbance::Transition::kFinished)
+    {
+      RCLCPP_INFO(
+          robot_node->get_logger(), "[aerial_disturbance] %s",
+          aerial_disturbance->EndJson().c_str());
     }
   }
 
@@ -863,6 +898,7 @@ namespace
               sim.speed_changed = false;
 
               PrepareControlsForStep(sim.ctrl_noise_std != 0, true);
+              ApplyAerialDisturbanceForStep();
 
               // run single step, let next iteration deal with timing
               mj_step(m, d);
@@ -928,6 +964,7 @@ namespace
                 }
 
                 PrepareControlsForStep(sim.ctrl_noise_std != 0, true);
+                ApplyAerialDisturbanceForStep();
 
                 // call mj_step
                 mj_step(m, d);
@@ -1084,6 +1121,14 @@ void PhysicsThread(mj::Simulate *sim, const char *filename, bool viewer_enabled)
               robot_node, m, param::config.episode_timeout_s);
           episode_manager = std::move(manager);
         }
+        if (param::config.aerial_disturbance.enabled)
+        {
+          aerial_disturbance =
+              std::make_unique<AerialDisturbance>(m, param::config.aerial_disturbance);
+          RCLCPP_INFO(
+              robot_node->get_logger(), "[aerial_disturbance] %s",
+              aerial_disturbance->ConfigJson().c_str());
+        }
       }
       catch (const std::exception& error)
       {
@@ -1139,6 +1184,7 @@ void PhysicsThread(mj::Simulate *sim, const char *filename, bool viewer_enabled)
   free(ctrlnoise);
   ctrlnoise = nullptr;
   motor_curve.reset();
+  aerial_disturbance.reset();
   inertial_gt_publisher.reset();
   episode_monitor.reset();
   mj_deleteData(d);
