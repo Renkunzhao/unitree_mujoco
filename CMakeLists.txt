@@ -98,7 +98,7 @@ set_target_properties(unitree_mujoco PROPERTIES
   INSTALL_RPATH "$ORIGIN/.."
 )
 
-# go2.xml, g1.xml and g1/motors.yaml are not tracked: they come from legged_models on every build.
+# go2.xml, g1.xml, g1_box_feet.xml and g1/motors.yaml are not tracked: they come from legged_models on every build.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_custom_target(robot_models ALL
   COMMAND Python3::Interpreter
@@ -120,16 +120,20 @@ if(BUILD_TESTING)
   foreach(robot go2 g1 r1)
     foreach(scene flat terrain bridge trampoline)
       set(bed "")
+      set(model ${robot})
       if(scene STREQUAL "trampoline")
         if(robot STREQUAL "r1")
           continue() # its unnamed joint defaults also reach the net, which MuJoCo rejects
         endif()
         set(bed "${CMAKE_CURRENT_SOURCE_DIR}/test/flex_bed.xml")
+        if(robot STREQUAL "g1")
+          set(model g1_box_feet)
+        endif()
       endif()
       add_test(
         NAME "scene_${robot}_${scene}"
         COMMAND scene_smoke
-          "${CMAKE_CURRENT_SOURCE_DIR}/robots/${robot}/${robot}.xml"
+          "${CMAKE_CURRENT_SOURCE_DIR}/robots/${robot}/${model}.xml"
           "${CMAKE_CURRENT_SOURCE_DIR}/scenes/${scene}.xml"
           ${bed}
       )

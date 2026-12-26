@@ -135,6 +135,9 @@ c++ 仿真器的配置文件位于 `/simulate/config.yaml` 中：
 Go2 模型 `go2.xml` 和 G1 模型 `g1.xml`（29 关节）不在本仓库里，每次编译时由 [legged_models](https://github.com/Renkunzhao/legged_models) 生成。
 请把它克隆到本仓库旁边，或设置 `LEGGED_MODELS_DIR`，找不到时编译会报错。改模型请改 `legged_models`，不要改生成的文件。
 
+G1 上蹦床时，除了 `--bed` 还要加 `--robot-xml <robots/g1/g1_box_feet.xml 的路径>`。它和 `g1.xml` 只有脚底不同：脚底换成了长方体。
+`g1.xml` 的网格脚底可能穿过网面。
+
 机器人配置里的 `motor_curve` 按转速限制力矩，并模拟电池：电压随电流下降，持续过流会切断全部电机。`go2.yaml` 把 Go2 的电机分两组
 描述；`g1.yaml` 用 `drive_brake` 模式，每个关节一组参数，读自 `robots/g1/motors.yaml`，该文件每次编译时由 `legged_models` 生成。
 G1 的电池和发热系数是真机走路时测的，最大只到 12.7 A；力矩-转速曲线不随电池电压变化。用 `--motor-curve=false` 可以关掉。

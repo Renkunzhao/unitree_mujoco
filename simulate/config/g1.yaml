@@ -3,6 +3,8 @@
 #   ros2 run unitree_mujoco unitree_mujoco --config "$PWD/src/unitree_mujoco/simulate/config/g1.yaml"
 # Launch without viewer and gamepad:
 #   ros2 run unitree_mujoco unitree_mujoco --config "$PWD/src/unitree_mujoco/simulate/config/g1.yaml" --no-viewer --no-joystick
+# On a trampoline, use the model with box feet; the feet of the default model can fall through the net:
+#   ros2 run unitree_mujoco unitree_mujoco --config "$PWD/src/unitree_mujoco/simulate/config/g1.yaml" --bed <bed.xml> --robot-xml "$PWD/src/unitree_mujoco/robots/g1/g1_box_feet.xml"
 robot: "g1"
 scene: "flat"
 eval: ""

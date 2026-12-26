@@ -141,6 +141,9 @@ The models `go2.xml` and `g1.xml` (29 joints) are not in this repository. Every 
 [legged_models](https://github.com/Renkunzhao/legged_models), so clone that next to this repository or set
 `LEGGED_MODELS_DIR`; the build fails without it. Edit the models there, never the generated files.
 
+For G1 on a trampoline, add `--robot-xml <path to robots/g1/g1_box_feet.xml>` to `--bed`. It is `g1.xml` with
+boxes as soles; the mesh soles of `g1.xml` can fall through the net.
+
 `motor_curve` in the robot config limits the torque by speed and models the battery: voltage sag, and a shutdown
 of all motors after sustained overcurrent. `go2.yaml` describes the Go2 motors in two groups. `g1.yaml` uses the
 mode `drive_brake` with one entry per joint, read from `robots/g1/motors.yaml`, which every build generates from

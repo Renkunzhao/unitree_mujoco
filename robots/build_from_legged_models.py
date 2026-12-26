@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Generate ``go2/go2.xml``, ``g1/g1.xml`` and ``g1/motors.yaml`` from the shared ``legged_models``
-repository.
+"""Generate ``go2/go2.xml``, ``g1/g1.xml``, ``g1/g1_box_feet.xml`` and ``g1/motors.yaml`` from the
+shared ``legged_models`` repository.
 
 ``legged_models`` holds the geometry, masses and motor data but no simulator interface. This adds
 the joint friction, the actuators and the sensors read by the ROS 2 bridge, and to Go2 the depth
@@ -31,6 +31,13 @@ FOOT_CONTACT = {"solref": "0.01 1", "solimp": "0.9 0.99 0.001 0.5 2"}
 # G1 joints with dry friction creep under loads that should not move them, unless this constraint
 # is stiffer than MuJoCo's default. Values from the README of legged_models/unitree_g1.
 FRICTION_CONSTRAINT = {"solreffriction": "0.01 1", "solimpfriction": "0.99 0.999 0.001 0.5 2"}
+
+# Soles of G1 on a trampoline. MuJoCo misses some contacts between the model's own mesh soles and the
+# triangles of a net, so that a foot can fall through it; a box does not have this problem. Its heel is
+# about 1.5 cm wider than the real one, so other scenes keep the mesh. At priority 1, like the feet of
+# Go2, the stiffness of the foot and the higher friction of foot and net hold.
+BOX_SOLE = {"type": "box", "pos": "0.0365 0 -0.0254", "size": "0.0985 0.0375 0.01",
+            "priority": "1", "friction": "0.4 0.02 0.01", **FOOT_CONTACT}
 
 
 def find_models(path: Path | None) -> Path:
@@ -125,7 +132,7 @@ def build_go2(models: Path) -> str:
     return to_text(root, models, "unitree_go2")
 
 
-def build_g1(models: Path) -> str:
+def build_g1(models: Path, box_feet: bool = False) -> str:
     source = models / "unitree_g1"
     params = yaml.safe_load((source / "params.yaml").read_text())
     ranges = yaml.safe_load((source / "randomization.yaml").read_text())["joints"]
@@ -134,6 +141,13 @@ def build_g1(models: Path) -> str:
     # The joint sensors added below have to come first.
     for sensor in root.findall("sensor"):
         root.remove(sensor)
+
+    if box_feet:
+        for side in ("left", "right"):
+            sole = root.find(f".//geom[@name='{side}_foot1_collision']")
+            for key in ("mesh", "quat"):
+                del sole.attrib[key]
+            sole.attrib.update(BOX_SOLE)
 
     # The joints of the model are already in the motor order.
     names, efforts = [], []
@@ -218,6 +232,7 @@ def main() -> None:
     args = parser.parse_args()
     models = find_models(args.legged_models)
     for file, build in (("go2/go2.xml", build_go2), ("g1/g1.xml", build_g1),
+                        ("g1/g1_box_feet.xml", lambda models: build_g1(models, box_feet=True)),
                         ("g1/motors.yaml", build_g1_motors)):
         path, text = args.out / file, build(models)
         if not path.exists() or path.read_text() != text:
