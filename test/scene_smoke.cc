@@ -71,14 +71,13 @@ int RunSmoke(const char* label, const char* file, const mjVFS* vfs)
 
 int main(int argc, char** argv)
 {
-  if (argc == 4 && std::string(argv[1]) == "--trampoline-bed")
+  if (argc == 4 && std::string(argv[1]) == "--bed")
   {
     try
     {
       const std::filesystem::path scene_path(argv[2]);
       const std::string bed_arg(argv[3]);
-      const param::Go2BedSpec spec = param::ResolveGo2Bed(bed_arg);
-      const std::string xml = param::BuildGo2TrampolineSceneXml(scene_path, spec);
+      const std::string xml = param::BuildBedSceneXml(scene_path, param::ResolveBed(bed_arg));
       param::ScopedMjVfs vfs;
       vfs.AddBuffer(scene_path.string(), xml);
       return RunSmoke(bed_arg.c_str(), scene_path.c_str(), vfs.get());

@@ -98,6 +98,14 @@ set_target_properties(unitree_mujoco PROPERTIES
   INSTALL_RPATH "$ORIGIN/.."
 )
 
+# go2.xml is not tracked: it comes from legged_models on every build.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_custom_target(robot_models ALL
+  COMMAND Python3::Interpreter
+    "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/build_from_legged_models.py"
+  VERBATIM
+)
+
 add_executable(jstest
   simulate/src/joystick/jstest.cc
   simulate/src/joystick/joystick.cc
@@ -115,16 +123,12 @@ if(BUILD_TESTING)
     string(REPLACE "/" "_" scene_name "${scene_name}")
     add_test(NAME "scene_${scene_name}" COMMAND scene_smoke "${scene}")
   endforeach()
-  file(GLOB go2_bed_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/go2/beds/*.xml")
-  foreach(bed_file IN LISTS go2_bed_files)
-    get_filename_component(bed_filename "${bed_file}" NAME)
-    add_test(
-      NAME "bed_go2_${bed_filename}"
-      COMMAND scene_smoke --trampoline-bed
-        "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/go2/scene_trampoline.xml"
-        "${bed_file}"
-    )
-  endforeach()
+  add_test(
+    NAME bed_go2
+    COMMAND scene_smoke --bed
+      "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/go2/scene_trampoline.xml"
+      "${CMAKE_CURRENT_SOURCE_DIR}/test/flex_bed.xml"
+  )
 
   add_executable(motor_curve_test
     test/motor_curve_test.cc
@@ -144,6 +148,7 @@ if(BUILD_TESTING)
     COMMAND motor_curve_test
       "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/go2/scene.xml"
       "${CMAKE_CURRENT_SOURCE_DIR}/simulate/config/go2.yaml"
+      "${CMAKE_CURRENT_SOURCE_DIR}/test/flex_bed.xml"
   )
 
   add_executable(aerial_disturbance_test
@@ -165,6 +170,7 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/go2/scene.xml"
       "${CMAKE_CURRENT_SOURCE_DIR}/simulate/config/go2.yaml"
       "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/go2/scene_trampoline.xml"
+      "${CMAKE_CURRENT_SOURCE_DIR}/test/flex_bed.xml"
   )
 endif()
 

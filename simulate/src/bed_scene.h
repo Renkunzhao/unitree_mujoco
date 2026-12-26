@@ -13,14 +13,10 @@
 namespace param
 {
 
-// A bed is a pure world XML file kept outside this repository. It is inserted into
-// scene_trampoline.xml in memory; this repository only ships the public 3x3 disc.
-struct Go2BedSpec
-{
-    std::filesystem::path robot_scene;
-    std::filesystem::path bed_xml;
-    std::string robot_xml;
-};
+// A bed is a pure world XML file kept outside this repository and shared by all robots. It is
+// inserted into the robot's scene_trampoline.xml in memory.
+inline constexpr const char* kBedScene = "scene_trampoline.xml";
+inline constexpr const char* kBedMarker = "<!-- BED: replaced by the --bed file -->";
 
 inline std::string ReplaceExactOnce(
     const std::string& haystack,
@@ -39,30 +35,25 @@ inline std::string ReplaceExactOnce(
     return out;
 }
 
-// `ground` is the flat scene, `ground_001` the flat scene with go2_trampoline.xml. Anything else
-// must be an existing .xml file; relative paths start at `base_dir`.
-inline Go2BedSpec ResolveGo2Bed(
+// The bed file, or an empty path for `ground`. Relative paths start at `base_dir`.
+inline std::filesystem::path ResolveBed(
     const std::string& bed, const std::filesystem::path& base_dir = std::filesystem::current_path())
 {
     if (bed == "ground")
     {
-        return {"scene.xml", {}, {}};
-    }
-    if (bed == "ground_001")
-    {
-        return {"scene.xml", {}, "go2_trampoline.xml"};
+        return {};
     }
     const std::filesystem::path path = base_dir / bed;
     if (path.extension() != ".xml")
     {
         throw std::runtime_error(
-            "Unknown --bed '" + bed + "'; expected a bed .xml path, ground or ground_001");
+            "Unknown --bed '" + bed + "'; expected a bed .xml path or ground");
     }
     if (!std::filesystem::is_regular_file(path))
     {
         throw std::runtime_error("--bed file not found: " + path.string());
     }
-    return {"scene_trampoline.xml", std::filesystem::canonical(path), "go2_trampoline.xml"};
+    return std::filesystem::canonical(path);
 }
 
 inline std::string ReadFile(const std::filesystem::path& path)
@@ -93,29 +84,13 @@ inline std::string FileSha1(const std::filesystem::path& path)
     return out.str();
 }
 
-inline std::string BuildGo2TrampolineSceneXml(
-    const std::filesystem::path& scene_path, const Go2BedSpec& spec)
-{
-    const std::string context = scene_path.string();
-    std::string xml = ReplaceExactOnce(
-        ReadFile(scene_path),
-        "<include file=\"go2_trampoline.xml\"/>",
-        "<include file=\"" + spec.robot_xml + "\"/>",
-        context);
-    return ReplaceExactOnce(
-        xml,
-        "<include file=\"beds/disc3_3x3.xml\"/>",
-        "<include file=\"" + spec.bed_xml.generic_string() + "\"/>",
-        context);
-}
-
-inline std::string BuildGo2GroundSceneXml(
-    const std::filesystem::path& scene_path, const std::string& robot_xml)
+inline std::string BuildBedSceneXml(
+    const std::filesystem::path& scene_path, const std::filesystem::path& bed_xml)
 {
     return ReplaceExactOnce(
         ReadFile(scene_path),
-        "<include file=\"go2.xml\"/>",
-        "<include file=\"" + robot_xml + "\"/>",
+        kBedMarker,
+        "<include file=\"" + bed_xml.generic_string() + "\"/>",
         scene_path.string());
 }
 

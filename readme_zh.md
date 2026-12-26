@@ -131,13 +131,17 @@ c++ 仿真器的配置文件位于 `/simulate/config.yaml` 中：
 `episode_monitor: <name>` 选择仿真内任务监控器；内置只有 `beam`，留空表示不监控。
 默认 `config.yaml` 使用 `eval: ""`，因此普通启动既没有任务监控器，也不提供 reset 服务。
 
+Go2 模型 `go2.xml` 不在本仓库里，每次编译时由 [legged_models](https://github.com/Renkunzhao/legged_models) 生成。
+请把它克隆到本仓库旁边，或设置 `LEGGED_MODELS_DIR`，找不到时编译会报错。改模型请改 `legged_models`，不要改生成的文件。
+
 任务选择与机器人配置分离：`--config` 选择机器人（默认 `config.yaml`，Go2 用
 `config/go2.yaml`，后者包含硬件模型和相机标定），`--eval` 应用任务覆盖。Go2 使用
 `--config simulate/config/go2.yaml --eval simulate/config/eval_go2.yaml`：平地，原厂电机和电池限制。可选参数：
 
-- `--bed <文件.xml>`：把仓库外的床插入 `scene_trampoline.xml`，并使用 `go2_trampoline.xml`。文件里只有床，
-  不含机器人和 `<option>`。文件不存在会报错退出；日志记录路径和 `sha1sum`。`beds/disc3_3x3.xml` 是简单示例。
-- `--bed ground`、`--bed ground_001`：平地，后者使用 `go2_trampoline.xml`。
+- `--bed <文件.xml>`：把仓库外的床插入 `scene_trampoline.xml`。文件里只有床，
+  不含机器人和 `<option>`。各机器人只要有这个场景就能用。文件不存在会报错退出；
+  日志记录路径和 `sha1sum`。`test/flex_bed.xml` 是个小示例。
+- `--bed ground`：平地。
 - `--boost`：电机上限加倍，并关闭电池限制。
 - `--record-video <文件.mp4>`：离屏录制视频，需要 `ffmpeg`。
 - `--aerial-disturbance <配置.yaml>`：每个回合第一次翻转腾空时，对机身施加一次角冲量。字段说明见 `simulate/src/param.h`。

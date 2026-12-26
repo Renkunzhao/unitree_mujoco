@@ -364,30 +364,8 @@ namespace
       {
         try
         {
-          param::Go2BedSpec bed_spec;
-          bed_spec.robot_scene = param::config.robot_scene;
-          bed_spec.bed_xml = param::config.bed_xml;
-          bed_spec.robot_xml = param::config.trampoline_robot_xml;
           const std::string scene_xml =
-              param::BuildGo2TrampolineSceneXml(param::config.robot_scene, bed_spec);
-          bed_vfs = std::make_unique<param::ScopedMjVfs>();
-          bed_vfs->AddBuffer(filename, scene_xml);
-          vfs_ptr = bed_vfs->get();
-        }
-        catch (const std::exception& error)
-        {
-          mju::strcpy_arr(loadError, error.what());
-        }
-      }
-      else if (param::config.bed_xml.empty() &&
-               !param::config.trampoline_robot_xml.empty() &&
-               param::config.trampoline_robot_xml != "go2.xml" &&
-               std::filesystem::path(filename) == param::config.robot_scene)
-      {
-        try
-        {
-          const std::string scene_xml = param::BuildGo2GroundSceneXml(
-              param::config.robot_scene, param::config.trampoline_robot_xml);
+              param::BuildBedSceneXml(param::config.robot_scene, param::config.bed_xml);
           bed_vfs = std::make_unique<param::ScopedMjVfs>();
           bed_vfs->AddBuffer(filename, scene_xml);
           vfs_ptr = bed_vfs->get();
@@ -1067,8 +1045,7 @@ void PhysicsThread(mj::Simulate *sim, const char *filename, bool viewer_enabled)
         {
           RCLCPP_INFO(
               robot_node->get_logger(),
-              "Bed scene assembled in memory: robot=%s bed=%s sha1=%s",
-              param::config.trampoline_robot_xml.c_str(),
+              "Bed scene assembled in memory: bed=%s sha1=%s",
               param::config.bed_xml.c_str(),
               param::FileSha1(param::config.bed_xml).c_str());
         }

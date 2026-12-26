@@ -60,10 +60,10 @@ void CheckThrows(Fn&& fn, const std::string& needle, const std::string& label)
   throw std::runtime_error(label + ": expected an exception");
 }
 
-ModelPtr LoadModel(const std::filesystem::path& path)
+ModelPtr LoadModel(const std::filesystem::path& path, const mjVFS* vfs = nullptr)
 {
   char error[1024]{};
-  ModelPtr model(mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), mj_deleteModel);
+  ModelPtr model(mj_loadXML(path.c_str(), vfs, error, sizeof(error)), mj_deleteModel);
   if (!model)
   {
     throw std::runtime_error("cannot load " + path.string() + ": " + error);
@@ -589,9 +589,12 @@ void TestGroundContactBlocksAndAborts(const mjModel* m)
             "aborted window reports the impulse actually delivered");
 }
 
-void TestFlexCountsAsEnvironment(const std::filesystem::path& trampoline_scene)
+void TestFlexCountsAsEnvironment(
+    const std::filesystem::path& trampoline_scene, const std::filesystem::path& bed)
 {
-  const ModelPtr m = LoadModel(trampoline_scene);
+  param::ScopedMjVfs vfs;
+  vfs.AddBuffer(trampoline_scene.string(), param::BuildBedSceneXml(trampoline_scene, bed));
+  const ModelPtr m = LoadModel(trampoline_scene, vfs.get());
   DataPtr d = MakeData(m.get());
   mj_resetData(m.get(), d.get());
   mj_forward(m.get(), d.get());
@@ -652,9 +655,9 @@ void TestConstructorGuards(const mjModel* m)
 
 int main(int argc, char** argv)
 {
-  if (argc < 4)
+  if (argc < 5)
   {
-    std::fprintf(stderr, "Usage: %s <go2_scene.xml> <go2.yaml> <go2_scene_trampoline.xml>\n", argv[0]);
+    std::fprintf(stderr, "Usage: %s <go2_scene.xml> <go2.yaml> <go2_scene_trampoline.xml> <bed.xml>\n", argv[0]);
     return 2;
   }
   try
@@ -666,7 +669,7 @@ int main(int argc, char** argv)
     TestFlightWindowImpulseAndDeterminism(ground.get());
     TestSpinGate(ground.get());
     TestGroundContactBlocksAndAborts(ground.get());
-    TestFlexCountsAsEnvironment(argv[3]);
+    TestFlexCountsAsEnvironment(argv[3], argv[4]);
     std::printf("PASS aerial_disturbance_test (%s, %s, %s)\n", argv[1], argv[2], argv[3]);
     return 0;
   }

@@ -6,8 +6,8 @@
     <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.15"/>
   </asset>
 
-  <include file="go2_trampoline.xml"/>
-  <include file="beds/disc3_3x3.xml"/>
+  <include file="go2.xml"/>
+  <!-- BED: replaced by the --bed file -->
 
   <option timestep="0.002" solver="PGS" iterations="100" ls_iterations="40" tolerance="1e-6" integrator="implicitfast" cone="elliptic" impratio="100"/>
 

@@ -557,26 +557,22 @@ inline struct SimulationConfig
 {
     std::string robot;
     std::filesystem::path robot_scene;
+    std::filesystem::path flat_scene;  // robot_scene without a bed
     std::string bed;
     std::filesystem::path bed_xml;
-    std::string trampoline_robot_xml;
-    bool ground_foot_001 = false;
     bool boost = false;
 
     void ApplyBed(const std::string& bed_value, const std::filesystem::path& base_dir)
     {
-        const Go2BedSpec spec = ResolveGo2Bed(bed_value, base_dir);
+        bed_xml = ResolveBed(bed_value, base_dir);
         bed = bed_value;
-        robot_scene = spec.robot_scene;
-        bed_xml = spec.bed_xml;
-        trampoline_robot_xml = spec.robot_xml;
+        robot_scene = bed_xml.empty() ? flat_scene : std::filesystem::path(kBedScene);
     }
 
     void ClearBed()
     {
         bed.clear();
         bed_xml.clear();
-        trampoline_robot_xml.clear();
     }
 
     int use_joystick;
@@ -626,6 +622,7 @@ inline struct SimulationConfig
             auto cfg = YAML::LoadFile(filename.string());
             robot = cfg["robot"].as<std::string>();
             robot_scene = cfg["robot_scene"].as<std::string>();
+            flat_scene = robot_scene;
             ClearBed();
             if (cfg["bed"])
             {
@@ -673,6 +670,7 @@ inline struct SimulationConfig
                 if (eval["robot_scene"])
                 {
                     robot_scene = eval["robot_scene"].as<std::string>();
+                    flat_scene = robot_scene;
                     ClearBed();
                 }
                 if (eval["bed"])
@@ -875,9 +873,7 @@ inline po::variables_map helper(int argc, char** argv, const std::filesystem::pa
         ("robot,r", po::value<std::string>(&config.robot), "Robot type; -r go2")
         ("scene,s", po::value<std::filesystem::path>(&config.robot_scene), "Robot scene file; -s scene_terrain.xml")
         ("bed", po::value<std::string>(),
-         "Go2 surface: path to a bed .xml file, ground, or ground_001")
-        ("ground-foot-001", po::value<bool>(&config.ground_foot_001)->implicit_value(true),
-         "Use go2_trampoline.xml on a rigid ground scene")
+         "Trampoline: path to a bed .xml file, or ground for none")
         ("boost", po::value<bool>()->implicit_value(true),
          "Enable simulation-only 2.0x motor envelope (disables 85 A bus_limit and R_batt sag unless overridden)")
         ("depth-camera", po::value<bool>(&config.depth_camera.enabled)->implicit_value(true),
@@ -979,10 +975,6 @@ inline po::variables_map helper(int argc, char** argv, const std::filesystem::pa
     if (vm.count("scene"))
     {
         config.ClearBed();
-    }
-    if (config.ground_foot_001 && config.bed_xml.empty())
-    {
-        config.trampoline_robot_xml = "go2_trampoline.xml";
     }
     if (vm.count("robot") && config.robot != "go2" && !vm.count("motor-curve"))
     {

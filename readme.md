@@ -136,17 +136,21 @@ by the client.
 `beam`, and an empty value disables monitoring. The default `config.yaml` uses
 `eval: ""`, so a plain launch has no task monitor and no reset services.
 
+The Go2 model `go2.xml` is not in this repository. Every build generates it from
+[legged_models](https://github.com/Renkunzhao/legged_models), so clone that next to this repository or set
+`LEGGED_MODELS_DIR`; the build fails without it. Edit the model there, never the generated file.
+
 Task selection is separate from the robot profile: `--config` selects the robot
 (default `config.yaml`, or `config/go2.yaml` for the Go2 hardware model and camera
 calibration) and `--eval` applies a task overlay. For Go2, use
 `--config simulate/config/go2.yaml --eval simulate/config/eval_go2.yaml`: flat ground
 with the stock motor and battery limits. Options:
 
-- `--bed <file.xml>` inserts a bed kept outside this repository into `scene_trampoline.xml`
-  and uses `go2_trampoline.xml`. The file contains only the bed: no robot, no `<option>`.
-  A missing file is an error; the path and its `sha1sum` are logged. `beds/disc3_3x3.xml`
-  is a simple example.
-- `--bed ground` and `--bed ground_001` select flat ground, the latter with `go2_trampoline.xml`.
+- `--bed <file.xml>` inserts a bed kept outside this repository into `scene_trampoline.xml`.
+  The file contains only the bed: no robot, no `<option>`.
+  It works for every robot that has this scene. A missing file is an error; the path and its `sha1sum`
+  are logged. `test/flex_bed.xml` is a small example.
+- `--bed ground` selects flat ground.
 - `--boost` doubles the motor limits and disables the battery limits.
 - `--record-video <file.mp4>` records the scene offscreen (needs `ffmpeg`).
 - `--aerial-disturbance <spec.yaml>` applies one angular impulse to the trunk in the first

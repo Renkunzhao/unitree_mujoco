@@ -24,7 +24,7 @@ void CheckNear(double actual, double expected, double tol, const char* label)
   }
 }
 
-void TestYamlLoading(const std::filesystem::path& config_path)
+void TestYamlLoading(const std::filesystem::path& config_path, const std::filesystem::path& bed)
 {
   param::config = param::SimulationConfig{};
   param::config.load_from_yaml(config_path, std::nullopt, std::nullopt);
@@ -84,8 +84,7 @@ void TestYamlLoading(const std::filesystem::path& config_path)
   param::config = param::SimulationConfig{};
   param::config.load_from_yaml(config_path, std::nullopt, eval_go2_path);
   if (param::config.robot_scene != "scene.xml" || !param::config.bed_xml.empty() ||
-      !param::config.trampoline_robot_xml.empty() || param::config.boost ||
-      !param::config.episode_services)
+      param::config.boost || !param::config.episode_services)
   {
     throw std::runtime_error("Expected eval_go2.yaml default flat ground, boost=false, episode_services=true");
   }
@@ -101,18 +100,15 @@ void TestYamlLoading(const std::filesystem::path& config_path)
   CheckNear(param::config.motor_curve.calf.kt, 1.2248, 1e-9, "eval_go2 calf.kt");
 
   // Surfaces resolve cleanly under stock motor/bus defaults.
-  const std::string bed_file = std::filesystem::canonical(
-      config_path.parent_path() / "../../unitree_robots/go2/beds/disc3_3x3.xml").string();
+  const std::string bed_file = std::filesystem::canonical(bed).string();
   struct BedCase {
     std::string bed;
     const char* scene;
     std::string bed_xml;
-    const char* robot_xml;
   };
   for (const BedCase& tc : {
-           BedCase{bed_file, "scene_trampoline.xml", bed_file, "go2_trampoline.xml"},
-           BedCase{"ground", "scene.xml", "", ""},
-           BedCase{"ground_001", "scene.xml", "", "go2_trampoline.xml"},
+           BedCase{bed_file, "scene_trampoline.xml", bed_file},
+           BedCase{"ground", "scene.xml", ""},
        })
   {
     param::config = param::SimulationConfig{};
@@ -120,7 +116,6 @@ void TestYamlLoading(const std::filesystem::path& config_path)
         config_path, std::nullopt, eval_go2_path, tc.bed, std::nullopt);
     if (param::config.robot_scene != tc.scene ||
         param::config.bed_xml != tc.bed_xml ||
-        param::config.trampoline_robot_xml != tc.robot_xml ||
         param::config.boost)
     {
       throw std::runtime_error(
@@ -136,7 +131,7 @@ void TestYamlLoading(const std::filesystem::path& config_path)
               "--bed r_batt");
   }
   // A relative path starts at base_dir; a missing file or an unknown name is an error.
-  if (param::ResolveGo2Bed("disc3_3x3.xml", std::filesystem::path(bed_file).parent_path()).bed_xml != bed_file)
+  if (param::ResolveBed(bed.filename().string(), bed.parent_path()) != bed_file)
   {
     throw std::runtime_error("Relative bed path did not resolve against base_dir");
   }
@@ -145,7 +140,7 @@ void TestYamlLoading(const std::filesystem::path& config_path)
     bool threw = false;
     try
     {
-      param::ResolveGo2Bed(bad);
+      param::ResolveBed(bad);
     }
     catch (const std::runtime_error&)
     {
@@ -163,7 +158,6 @@ void TestYamlLoading(const std::filesystem::path& config_path)
       config_path, std::nullopt, eval_go2_path, bed_file, true);
   if (param::config.robot_scene != "scene_trampoline.xml" ||
       param::config.bed_xml != bed_file ||
-      param::config.trampoline_robot_xml != "go2_trampoline.xml" ||
       !param::config.boost ||
       !param::config.motor_curve.override_xml_ctrlrange ||
       param::config.motor_curve.bus_limit.enabled)
@@ -215,7 +209,7 @@ void TestYamlLoading(const std::filesystem::path& config_path)
 
   run_cli_helper({"-s", "scene.xml"});
   if (param::config.robot_scene != "scene.xml" || !param::config.bed.empty() ||
-      !param::config.bed_xml.empty() || !param::config.trampoline_robot_xml.empty() ||
+      !param::config.bed_xml.empty() ||
       param::config.boost || !param::config.motor_curve.bus_limit.enabled)
   {
     throw std::runtime_error("CLI -s scene.xml should clear the bed and keep stock bus");
@@ -1061,11 +1055,11 @@ void TestBusLimitTripAndClamp(
   }
 }
 
-void TestTrampolineVfsAssembly(const std::filesystem::path& trampoline_scene_path)
+void TestBedSceneAssembly(
+    const std::filesystem::path& trampoline_scene_path, const std::filesystem::path& bed)
 {
   auto load_bed = [&](const std::string& bed_arg) {
-    const param::Go2BedSpec spec = param::ResolveGo2Bed(bed_arg);
-    const std::string xml = param::BuildGo2TrampolineSceneXml(trampoline_scene_path, spec);
+    const std::string xml = param::BuildBedSceneXml(trampoline_scene_path, param::ResolveBed(bed_arg));
     param::ScopedMjVfs vfs;
     vfs.AddBuffer(trampoline_scene_path.string(), xml);
     char error[2048]{};
@@ -1101,35 +1095,13 @@ void TestTrampolineVfsAssembly(const std::filesystem::path& trampoline_scene_pat
   };
 
   {
-    auto m = load_bed((trampoline_scene_path.parent_path() / "beds/disc3_3x3.xml").string());
+    auto m = load_bed(bed.string());
     if (m->nflex != 1 || m->neq != 1 || m->opt.ls_iterations != 40)
     {
       throw std::runtime_error("Unexpected bed scene nflex, neq, or ls_iterations");
     }
     check_foot_tc(m.get(), 0.01, "bed scene FL solref tc");
     check_hip_limit(m.get(), 0.83776, "bed scene hip +-48 deg");
-  }
-  {
-    const std::filesystem::path ground_scene_path =
-        trampoline_scene_path.parent_path() / "scene.xml";
-    const param::Go2BedSpec spec = param::ResolveGo2Bed("ground_001");
-    const std::string xml = param::BuildGo2GroundSceneXml(ground_scene_path, spec.robot_xml);
-    param::ScopedMjVfs vfs;
-    vfs.AddBuffer(ground_scene_path.string(), xml);
-    char error[2048]{};
-    std::unique_ptr<mjModel, decltype(&mj_deleteModel)> m(
-        mj_loadXML(ground_scene_path.c_str(), vfs.get(), error, sizeof(error)), mj_deleteModel);
-    if (!m)
-    {
-      throw std::runtime_error("VFS ground_001 mj_loadXML failed: " + std::string(error));
-    }
-    check_foot_tc(m.get(), 0.01, "ground_001 FL solref tc");
-    check_hip_limit(m.get(), 0.83776, "ground_001 hip +-48 deg");
-    const int base_geom = mj_name2id(m.get(), mjOBJ_GEOM, "torso");
-    if (base_geom >= 0)
-    {
-      CheckNear(m->geom_solref[base_geom * 2], 0.02, 1e-9, "ground_001 torso solref tc");
-    }
   }
 }
 }  // namespace
@@ -1200,19 +1172,19 @@ void TestMechEfficiency(const std::filesystem::path& scene_path, const std::file
 
 int main(int argc, char** argv)
 {
-  if (argc < 3)
+  if (argc < 4)
   {
-    std::fprintf(stderr, "Usage: %s <go2_scene.xml> <go2.yaml>\n", argv[0]);
+    std::fprintf(stderr, "Usage: %s <go2_scene.xml> <go2.yaml> <bed.xml>\n", argv[0]);
     return 2;
   }
   try
   {
-    TestYamlLoading(argv[2]);
+    TestYamlLoading(argv[2], argv[3]);
     TestReferenceEnvelopePoints();
     TestMujocoStepConsistency(argv[1], argv[2]);
     TestBusLimitTripAndClamp(argv[1], argv[2]);
     TestMechEfficiency(argv[1], argv[2]);
-    TestTrampolineVfsAssembly(std::filesystem::path(argv[1]).parent_path() / "scene_trampoline.xml");
+    TestBedSceneAssembly(std::filesystem::path(argv[1]).parent_path() / param::kBedScene, argv[3]);
     std::printf("PASS motor_curve_test (%s, %s)\n", argv[1], argv[2]);
     return 0;
   }
