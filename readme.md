@@ -6,7 +6,7 @@
 ## Directory Structure
 - `simulate`: Native ROS 2 and MuJoCo simulator (C++, recommended)
 - `simulate_python`: Simulator implemented based on unitree_sdk2_python and mujoco (Python)
-- `robots`: one folder per robot (`go2`, `g1`, `r1`), without any scene. `go2.xml` is generated
+- `robots`: one folder per robot (`go2`, `g1`, `r1`), without any scene. `go2.xml` and `g1.xml` are generated
 - `scenes`: environments without a robot (`flat`, `terrain`, `bridge`, `trampoline`)
 - `terrain_tool`: Tool for generating terrain in simulation scenarios
 - `example`: Example programs
@@ -137,9 +137,9 @@ by the client.
 `beam`, and an empty value disables monitoring. The default `config.yaml` uses
 `eval: ""`, so a plain launch has no task monitor and no reset services.
 
-The Go2 model `go2.xml` is not in this repository. Every build generates it from
+The models `go2.xml` and `g1.xml` (29 joints) are not in this repository. Every build generates them from
 [legged_models](https://github.com/Renkunzhao/legged_models), so clone that next to this repository or set
-`LEGGED_MODELS_DIR`; the build fails without it. Edit the model there, never the generated file.
+`LEGGED_MODELS_DIR`; the build fails without it. Edit the models there, never the generated files.
 
 Task selection is separate from the robot profile: `--config` selects the robot
 (default `config.yaml`, or `config/go2.yaml` for the Go2 hardware model and camera

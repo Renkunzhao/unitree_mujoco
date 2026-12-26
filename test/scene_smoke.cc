@@ -9,8 +9,32 @@
 
 namespace
 {
+// The ROS 2 bridge reads joint positions, velocities and torques by position in sensordata.
+bool JointSensorsComeFirst(const mjModel* m)
+{
+  const int types[] = {mjSENS_JOINTPOS, mjSENS_JOINTVEL, mjSENS_JOINTACTFRC};
+  if (m->nsensor < 3 * m->nu)
+  {
+    return false;
+  }
+  for (int i = 0; i < 3 * m->nu; ++i)
+  {
+    if (m->sensor_type[i] != types[i / m->nu] || m->sensor_adr[i] != i ||
+        m->sensor_objid[i] != m->actuator_trnid[2 * (i % m->nu)])
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
 int RunSmoke(const char* label, const mjModel* m)
 {
+  if (!JointSensorsComeFirst(m))
+  {
+    std::fprintf(stderr, "Joint sensors are not in motor order: %s\n", label);
+    return 7;
+  }
   std::unique_ptr<mjData, decltype(&mj_deleteData)> d(mj_makeData(m), mj_deleteData);
   if (!d)
   {

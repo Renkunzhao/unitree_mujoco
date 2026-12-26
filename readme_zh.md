@@ -8,7 +8,7 @@
 ## 目录结构
 - `simulate`: 基于 ROS 2 和 MuJoCo 的 C++ 仿真器（推荐）
 - `simulate_python`: 基于 unitree_sdk2py 和 mujoco (python) 实现的仿真器
-- `robots`: 每个机器人一个目录（`go2`、`g1`、`r1`），不含场景。`go2.xml` 由脚本生成
+- `robots`: 每个机器人一个目录（`go2`、`g1`、`r1`），不含场景。`go2.xml` 和 `g1.xml` 由脚本生成
 - `scenes`: 不含机器人的环境（`flat`、`terrain`、`bridge`、`trampoline`）
 - `terrain_tool`: 仿真场景地形生成工具
 - `example`: 例程
@@ -132,7 +132,7 @@ c++ 仿真器的配置文件位于 `/simulate/config.yaml` 中：
 `episode_monitor: <name>` 选择仿真内任务监控器；内置只有 `beam`，留空表示不监控。
 默认 `config.yaml` 使用 `eval: ""`，因此普通启动既没有任务监控器，也不提供 reset 服务。
 
-Go2 模型 `go2.xml` 不在本仓库里，每次编译时由 [legged_models](https://github.com/Renkunzhao/legged_models) 生成。
+Go2 模型 `go2.xml` 和 G1 模型 `g1.xml`（29 关节）不在本仓库里，每次编译时由 [legged_models](https://github.com/Renkunzhao/legged_models) 生成。
 请把它克隆到本仓库旁边，或设置 `LEGGED_MODELS_DIR`，找不到时编译会报错。改模型请改 `legged_models`，不要改生成的文件。
 
 任务选择与机器人配置分离：`--config` 选择机器人（默认 `config.yaml`，Go2 用
