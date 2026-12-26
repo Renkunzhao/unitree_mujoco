@@ -387,11 +387,20 @@ public:
     next.common = CaptureCommonState();
     next.low_state.mode_machine = mode_machine_;
     next.bms_state.soc = 100;
+    // Units and sign as measured on the robot: mV, mA, negative while discharging.
+    if (bus_telemetry_.valid)
+    {
+      next.bms_state.bmsvoltage[0] = next.bms_state.bmsvoltage[1] =
+          static_cast<std::uint32_t>(std::llround(1000.0 * bus_telemetry_.voltage_v));
+      next.bms_state.current =
+          static_cast<std::int32_t>(std::llround(-1000.0 * bus_telemetry_.total_current_a));
+    }
     for (int i = 0; i < num_motor_; ++i)
     {
       next.low_state.motor_state[i].q = data_->sensordata[i];
       next.low_state.motor_state[i].dq = data_->sensordata[i + num_motor_];
       next.low_state.motor_state[i].tau_est = data_->sensordata[i + 2 * num_motor_];
+      next.low_state.motor_state[i].vol = static_cast<float>(bus_telemetry_.voltage_v);
     }
 
     const auto imu = ReadImu(
@@ -411,6 +420,11 @@ public:
       snapshot_ = std::move(next);
       has_snapshot_ = true;
     }
+  }
+
+  void SetBusTelemetry(const BusTelemetry& telemetry) override
+  {
+    bus_telemetry_ = telemetry;
   }
 
   void ClearForReset() override
@@ -454,6 +468,7 @@ private:
 
   std::mutex command_mutex_;
   unitree_hg::msg::LowCmd low_command_;
+  BusTelemetry bus_telemetry_;
   bool has_command_ = false;
   std::mutex snapshot_mutex_;
   Snapshot snapshot_;

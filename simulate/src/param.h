@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -99,6 +100,16 @@ struct MotorGroupCurveConfig
     double kt = 0.0;
 };
 
+// One joint of the "drive_brake" mode, as the training repositories model it.
+struct MotorJointCurveConfig
+{
+    double drive_torque = 0.0;       // with the motion: constant up to full_torque_speed, ...
+    double full_torque_speed = 0.0;
+    double no_load_speed = 0.0;      // ... then falling linearly to zero here
+    double brake_torque = 0.0;       // against the motion, at any speed
+    double loss_coefficient = 0.0;   // heat over squared torque: resistance / kt^2, W/(N m)^2
+};
+
 struct BusLimitConfig
 {
     bool enabled = false;
@@ -126,6 +137,8 @@ struct MotorCurveConfig
     double bus_voltage_v = 28.8;
     MotorGroupCurveConfig hip_thigh{23.70, 66.33, 34.64, 0.63895};
     MotorGroupCurveConfig calf{45.43, 127.15, 18.07, 1.2248};
+    // Used instead of the two groups by the "drive_brake" mode; keyed by joint name.
+    std::map<std::string, MotorJointCurveConfig> joints;
     BusLimitConfig bus_limit;
     // Positive-work mechanical transmission efficiency (gearbox + bearings):
     //   tau_joint = tau_motor * (1 + (eta_mech - 1) * max(0, tanh(sign(tau_motor) * dq / eta_vel_scale)))
@@ -234,7 +247,9 @@ inline void load_bus_limit_yaml(const YAML::Node& node, BusLimitConfig& bus)
     }
 }
 
-inline void load_motor_curve_yaml(const YAML::Node& node, MotorCurveConfig& curve)
+// `motors_file` is read first, relative to `base_dir`, so the other keys override it.
+inline void load_motor_curve_yaml(
+    const YAML::Node& node, MotorCurveConfig& curve, const std::filesystem::path& base_dir = {})
 {
     if (!node)
     {
@@ -243,6 +258,23 @@ inline void load_motor_curve_yaml(const YAML::Node& node, MotorCurveConfig& curv
     if (!node.IsMap())
     {
         throw std::runtime_error("motor_curve must be a YAML map");
+    }
+    if (node["motors_file"])
+    {
+        const auto file = base_dir / node["motors_file"].as<std::string>();
+        load_motor_curve_yaml(YAML::LoadFile(file.string()), curve, file.parent_path());
+    }
+    if (node["joints"])
+    {
+        curve.joints.clear();
+        for (const auto& item : node["joints"])
+        {
+            const YAML::Node& joint = item.second;
+            curve.joints[item.first.as<std::string>()] = {
+                joint["drive_torque"].as<double>(), joint["full_torque_speed"].as<double>(),
+                joint["no_load_speed"].as<double>(), joint["brake_torque"].as<double>(),
+                joint["loss_coefficient"].as<double>()};
+        }
     }
     if (node["enabled"])
     {
@@ -348,7 +380,7 @@ inline void validate_bus_limit_config(const MotorCurveConfig& curve)
     }
     if (curve.enabled && bus.enabled)
     {
-        if (curve.hip_thigh.kt <= 0.0 || curve.calf.kt <= 0.0)
+        if (curve.mode != "drive_brake" && (curve.hip_thigh.kt <= 0.0 || curve.calf.kt <= 0.0))
         {
             throw std::runtime_error(
                 "motor_curve.hip_thigh.kt and motor_curve.calf.kt must be positive when bus_limit.enabled=true");
@@ -364,9 +396,23 @@ inline void validate_bus_limit_config(const MotorCurveConfig& curve)
 
 inline void validate_motor_curve_config(const MotorCurveConfig& curve)
 {
-    if (curve.mode != "dc_motor" && curve.mode != "motoring_only")
+    if (curve.mode != "dc_motor" && curve.mode != "motoring_only" && curve.mode != "drive_brake")
     {
-        throw std::runtime_error("motor_curve.mode must be 'dc_motor' or 'motoring_only'");
+        throw std::runtime_error("motor_curve.mode must be 'dc_motor', 'motoring_only' or 'drive_brake'");
+    }
+    if (curve.enabled && curve.mode == "drive_brake" && curve.joints.empty())
+    {
+        throw std::runtime_error("motor_curve.mode 'drive_brake' needs motors_file or joints");
+    }
+    for (const auto& [name, joint] : curve.joints)
+    {
+        if (!(joint.drive_torque > 0.0) || !(joint.brake_torque > 0.0) ||
+            !(joint.full_torque_speed > 0.0) || !(joint.no_load_speed > joint.full_torque_speed) ||
+            !(joint.loss_coefficient >= 0.0) || !std::isfinite(joint.drive_torque + joint.brake_torque +
+                joint.no_load_speed + joint.loss_coefficient))
+        {
+            throw std::runtime_error("motor_curve.joints." + name + " has invalid values");
+        }
     }
     if (!std::isfinite(curve.nominal_voltage_v) || curve.nominal_voltage_v <= 0.0 ||
         !std::isfinite(curve.bus_voltage_v) || curve.bus_voltage_v <= 0.0)
@@ -391,6 +437,10 @@ inline void ApplyMotorBoost(
     const MotorGroupCurveConfig& base_hip_thigh,
     const MotorGroupCurveConfig& base_calf)
 {
+    if (curve.mode == "drive_brake")
+    {
+        throw std::runtime_error("boost supports only the hip_thigh and calf groups");
+    }
     curve.enabled = true;
     curve.override_xml_ctrlrange = true;
     curve.hip_thigh.effort_limit = 2.0 * base_hip_thigh.effort_limit;
@@ -682,7 +732,8 @@ inline struct SimulationConfig
             no_viewer = cfg["no_viewer"].as<bool>();
             episode_services = cfg["episode_services"].as<bool>(false);
             inertial_gt = cfg["inertial_gt"].as<bool>(false);
-            load_motor_curve_yaml(cfg["motor_curve"], motor_curve);
+            load_motor_curve_yaml(
+                cfg["motor_curve"], motor_curve, std::filesystem::absolute(filename).parent_path());
             // Never read from the robot config or the task overlay: only --aerial-disturbance sets it.
             aerial_disturbance = AerialDisturbanceConfig{};
 
@@ -772,7 +823,9 @@ inline struct SimulationConfig
                 }
                 if (eval["motor_curve"])
                 {
-                    load_motor_curve_yaml(eval["motor_curve"], motor_curve);
+                    load_motor_curve_yaml(
+                        eval["motor_curve"], motor_curve,
+                        std::filesystem::absolute(eval_path).parent_path());
                 }
                 // A task may toggle the camera and its noise model, but the
                 // mount, profile, frames and topics stay with the robot config.
@@ -1028,7 +1081,9 @@ inline po::variables_map helper(int argc, char** argv, const std::filesystem::pa
         config.model = std::filesystem::absolute(vm["model"].as<std::filesystem::path>());
         config.ClearBed();
     }
-    if (vm.count("robot") && config.robot != "go2" && !vm.count("motor-curve"))
+    // The hip_thigh and calf groups describe Go2 only.
+    if (vm.count("robot") && config.robot != "go2" && config.motor_curve.mode != "drive_brake" &&
+        !vm.count("motor-curve"))
     {
         config.motor_curve.enabled = false;
     }

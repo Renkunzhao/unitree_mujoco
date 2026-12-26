@@ -47,6 +47,18 @@ const param::MotorGroupCurveConfig& ResolveGroupConfig(
       act_name + "', joint '" + jnt_name + "') into hip_thigh or calf");
 }
 
+const param::MotorJointCurveConfig& ResolveJointConfig(
+    const mjModel* model, int joint_id, const param::MotorCurveConfig& config)
+{
+  const char* name = mj_id2name(model, mjOBJ_JOINT, joint_id);
+  const auto it = config.joints.find(name ? name : "");
+  if (it == config.joints.end())
+  {
+    throw std::runtime_error(std::string("motor_curve.joints has no entry for ") + (name ? name : "?"));
+  }
+  return it->second;
+}
+
 std::pair<double, double> ComputeBusVoltageAndCurrent(
     double p_net_w, double v_oc_v, double r_batt_ohm)
 {
@@ -84,6 +96,10 @@ MotorCurveMode MotorCurveLimiter::ParseMode(const std::string& mode)
   if (mode == "motoring_only")
   {
     return MotorCurveMode::kMotoringOnly;
+  }
+  if (mode == "drive_brake")
+  {
+    return MotorCurveMode::kDriveBrake;
   }
   throw std::runtime_error("unsupported motor_curve.mode: " + mode);
 }
@@ -155,8 +171,12 @@ MotorCurveLimiter MotorCurveLimiter::FromModel(
           "motor_curve requires positive gear ratio for actuator[" + std::to_string(i) + "]");
     }
 
-    const auto& group = ResolveGroupConfig(model, i, joint_id, config);
-    double effort_limit = group.effort_limit;
+    const bool drive_brake = limiter.mode_ == MotorCurveMode::kDriveBrake;
+    const param::MotorJointCurveConfig joint =
+        drive_brake ? ResolveJointConfig(model, joint_id, config) : param::MotorJointCurveConfig{};
+    const param::MotorGroupCurveConfig group =
+        drive_brake ? param::MotorGroupCurveConfig{} : ResolveGroupConfig(model, i, joint_id, config);
+    double effort_limit = drive_brake ? std::max(joint.drive_torque, joint.brake_torque) : group.effort_limit;
     if (config.override_xml_ctrlrange)
     {
       const double ctrl_limit = effort_limit / gear;
@@ -191,7 +211,15 @@ MotorCurveLimiter MotorCurveLimiter::FromModel(
     spec.saturation_effort = group.saturation_effort * v_scale;
     spec.velocity_limit = group.velocity_limit * v_scale;
     spec.kt = group.kt;
-    if (!(spec.kt > 0.0))
+    if (drive_brake)
+    {
+      spec.effort_limit = std::min(joint.drive_torque, effort_limit);
+      spec.brake_limit = std::min(joint.brake_torque, effort_limit);
+      spec.full_torque_speed = joint.full_torque_speed;
+      spec.no_load_speed = joint.no_load_speed;
+      spec.loss_coefficient = joint.loss_coefficient;
+    }
+    else if (!(spec.kt > 0.0))
     {
       all_kt_positive = false;
     }
@@ -225,6 +253,18 @@ double MotorCurveLimiter::ClipTorque(
     const double tau_min =
         std::max(-spec.effort_limit, spec.saturation_effort * (-1.0 - v_c / spec.velocity_limit));
     return std::clamp(tau_cmd, tau_min, tau_max);
+  }
+
+  if (mode == MotorCurveMode::kDriveBrake)
+  {
+    if (tau_cmd * dq <= 0.0)
+    {
+      return std::clamp(tau_cmd, -spec.brake_limit, spec.brake_limit);
+    }
+    const double fade =
+        (spec.no_load_speed - std::abs(dq)) / (spec.no_load_speed - spec.full_torque_speed);
+    const double limit = spec.effort_limit * std::clamp(fade, 0.0, 1.0);
+    return std::clamp(tau_cmd, -limit, limit);
   }
 
   const double foc_cap = std::min(
@@ -370,8 +410,12 @@ bool MotorCurveLimiter::Apply(mjData* data, double dt_s, bool allow_trip)
       const double tau = tau_buf_[i];
       const double dq = dq_buf_[i];
       const double p_mech = tau * dq;
-      const double i_phase_proxy = tau / specs_[i].kt;
-      const double p_cu = bus_limit_.motor_r_eq_ohm * i_phase_proxy * i_phase_proxy;
+      double p_cu = specs_[i].loss_coefficient * tau * tau;
+      if (specs_[i].loss_coefficient < 0.0)
+      {
+        const double i_phase_proxy = tau / specs_[i].kt;
+        p_cu = bus_limit_.motor_r_eq_ohm * i_phase_proxy * i_phase_proxy;
+      }
       const double p_drive = std::max(p_mech, 0.0) / bus_limit_.drive_efficiency;
       const double p_regen = std::min(p_mech, 0.0) * bus_limit_.regen_efficiency;
       const double p_joint = p_drive + p_regen + p_cu;

@@ -98,7 +98,7 @@ set_target_properties(unitree_mujoco PROPERTIES
   INSTALL_RPATH "$ORIGIN/.."
 )
 
-# go2.xml and g1.xml are not tracked: they come from legged_models on every build.
+# go2.xml, g1.xml and g1/motors.yaml are not tracked: they come from legged_models on every build.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_custom_target(robot_models ALL
   COMMAND Python3::Interpreter
@@ -155,6 +155,24 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}"
       "${CMAKE_CURRENT_SOURCE_DIR}/simulate/config/go2.yaml"
       "${CMAKE_CURRENT_SOURCE_DIR}/test/flex_bed.xml"
+  )
+
+  add_executable(motor_curve_g1_test
+    test/motor_curve_g1_test.cc
+    simulate/src/motor_curve.cc
+  )
+  target_include_directories(motor_curve_g1_test PRIVATE
+    simulate/src
+    "${MUJOCO_DIR}/include"
+  )
+  target_link_libraries(motor_curve_g1_test
+    "${MUJOCO_LIBRARY}"
+    Boost::program_options
+    yaml-cpp::yaml-cpp
+  )
+  add_test(
+    NAME motor_curve_g1_test
+    COMMAND motor_curve_g1_test "${CMAKE_CURRENT_SOURCE_DIR}"
   )
 
   add_executable(aerial_disturbance_test

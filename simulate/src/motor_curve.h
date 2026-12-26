@@ -14,6 +14,7 @@ enum class MotorCurveMode
 {
   kDcMotor,
   kMotoringOnly,
+  kDriveBrake,
 };
 
 enum class BusLimitAction
@@ -63,6 +64,11 @@ struct MotorActuatorSpec
   bool jnt_limited = false;
   double jnt_range_lo = 0.0;
   double jnt_range_hi = 0.0;
+  // kDriveBrake only: effort_limit holds the driving torque, and a loss coefficient replaces kt.
+  double brake_limit = 0.0;
+  double full_torque_speed = 0.0;
+  double no_load_speed = 0.0;
+  double loss_coefficient = -1.0;
 };
 
 // Enforces physical DC-motor torque-speed (T-omega) limits and whole-robot DC-bus

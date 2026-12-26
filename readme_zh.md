@@ -20,7 +20,7 @@
 - `/sportmodestate`：机器人位置和速度
 - `/wirelesscontroller`：仿真 Unitree 手柄状态
 - `/secondary_imu`：胸部 IMU 数据（仅 G1）
-- `/lf/bmsstate`：电池状态（仅 G1）
+- `/lf/bmsstate`：电池电压和电流（仅 G1，需开启电机模型）
 
 ## 消息(DDS idl)类型说明
 - Unitree Go2, B2, H1, B2w, Go2w 型号的机器人使用 unitree_go idl 实现底层通信
@@ -134,6 +134,10 @@ c++ 仿真器的配置文件位于 `/simulate/config.yaml` 中：
 
 Go2 模型 `go2.xml` 和 G1 模型 `g1.xml`（29 关节）不在本仓库里，每次编译时由 [legged_models](https://github.com/Renkunzhao/legged_models) 生成。
 请把它克隆到本仓库旁边，或设置 `LEGGED_MODELS_DIR`，找不到时编译会报错。改模型请改 `legged_models`，不要改生成的文件。
+
+机器人配置里的 `motor_curve` 按转速限制力矩，并模拟电池：电压随电流下降，持续过流会切断全部电机。`go2.yaml` 把 Go2 的电机分两组
+描述；`g1.yaml` 用 `drive_brake` 模式，每个关节一组参数，读自 `robots/g1/motors.yaml`，该文件每次编译时由 `legged_models` 生成。
+G1 的电池和发热系数是真机走路时测的，最大只到 12.7 A；力矩-转速曲线不随电池电压变化。用 `--motor-curve=false` 可以关掉。
 
 任务选择与机器人配置分离：`--config` 选择机器人（默认 `config.yaml`，Go2 用
 `config/go2.yaml`，后者包含硬件模型和相机标定），`--eval` 应用任务覆盖。Go2 使用

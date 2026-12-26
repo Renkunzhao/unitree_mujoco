@@ -18,7 +18,7 @@
 - `/sportmodestate`: Robot position and velocity data
 - `/wirelesscontroller`: Simulated Unitree gamepad state
 - `/secondary_imu`: Torso IMU state (G1 only)
-- `/lf/bmsstate`: Battery state (G1 only)
+- `/lf/bmsstate`: Battery voltage and current (G1 only, needs the motor model)
 
 Note:
 1. The numbering of the motors corresponds to the actual robot hardware. Specific details can be found in the [Unitree documentation](https://support.unitree.com/home/zh/developer).
@@ -140,6 +140,12 @@ by the client.
 The models `go2.xml` and `g1.xml` (29 joints) are not in this repository. Every build generates them from
 [legged_models](https://github.com/Renkunzhao/legged_models), so clone that next to this repository or set
 `LEGGED_MODELS_DIR`; the build fails without it. Edit the models there, never the generated files.
+
+`motor_curve` in the robot config limits the torque by speed and models the battery: voltage sag, and a shutdown
+of all motors after sustained overcurrent. `go2.yaml` describes the Go2 motors in two groups. `g1.yaml` uses the
+mode `drive_brake` with one entry per joint, read from `robots/g1/motors.yaml`, which every build generates from
+`legged_models`. Its battery and heat coefficients were measured on the robot while walking, up to 12.7 A; the
+torque-speed curve does not follow the battery voltage. Switch it off with `--motor-curve=false`.
 
 Task selection is separate from the robot profile: `--config` selects the robot
 (default `config.yaml`, or `config/go2.yaml` for the Go2 hardware model and camera
