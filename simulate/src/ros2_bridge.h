@@ -3,6 +3,8 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <mutex>
+#include <optional>
 
 #include <mujoco/mujoco.h>
 #include <rclcpp/rclcpp.hpp>
@@ -64,7 +66,16 @@ protected:
 
   std::unique_ptr<PhysicsJoystick> joystick_;
 
+  // Headless evaluation for robots whose controller reads the gamepad from LowState
+  // (unitree_hg: G1/R1): mirror an external /wirelesscontroller publisher (the evaluator)
+  // into LowState.wireless_remote. Only used when no physical joystick is configured.
+  void EnableEvalWirelessRemote();
+
 private:
+  rclcpp::Subscription<unitree_go::msg::WirelessController>::SharedPtr eval_wireless_subscription_;
+  std::mutex eval_wireless_mutex_;
+  std::optional<unitree_go::msg::WirelessController> eval_wireless_;
+
   rclcpp::TimerBase::SharedPtr state_publish_timer_;
   rclcpp::Publisher<unitree_go::msg::SportModeState>::SharedPtr sport_mode_state_publisher_;
   rclcpp::Publisher<unitree_go::msg::WirelessController>::SharedPtr wireless_controller_publisher_;

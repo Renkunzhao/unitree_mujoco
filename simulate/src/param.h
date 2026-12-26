@@ -460,6 +460,11 @@ inline struct SimulationConfig
 
     int enable_elastic_band;
     int band_attached_link = 0;
+    // Eval-only elastic band schedule (opt-in through the eval overlay `elastic_band:` map):
+    // each /reset_episode re-enables the band at `reset_length`; /start_episode ramps the band
+    // force linearly to zero over `release_s` seconds of sim time and then disables it.
+    std::optional<double> elastic_band_reset_length;
+    double elastic_band_release_s = -1.0;
 
     bool no_viewer = false;
     bool no_joystick = false;
@@ -571,6 +576,19 @@ inline struct SimulationConfig
                 if (eval["inertial_gt"])
                 {
                     inertial_gt = eval["inertial_gt"].as<bool>();
+                }
+                if (eval["elastic_band"])
+                {
+                    const YAML::Node band = eval["elastic_band"];
+                    if (!band.IsMap())
+                    {
+                        throw std::runtime_error("eval elastic_band must be a map {reset_length, release_s}");
+                    }
+                    if (band["reset_length"])
+                    {
+                        elastic_band_reset_length = band["reset_length"].as<double>();
+                    }
+                    elastic_band_release_s = band["release_s"].as<double>(-1.0);
                 }
                 if (eval["episode_timeout_s"])
                 {

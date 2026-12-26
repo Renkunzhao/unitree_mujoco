@@ -363,6 +363,7 @@ public:
         node_->create_publisher<unitree_hg::msg::BmsState>("/lf/bmsstate", StateQos());
     secondary_imu_publisher_ =
         node_->create_publisher<unitree_hg::msg::IMUState>("/secondary_imu", StateQos());
+    EnableEvalWirelessRemote();
   }
 
   void ApplyCommand() override
@@ -590,6 +591,24 @@ Ros2BridgeBase::CommonStateSnapshot Ros2BridgeBase::CaptureCommonState()
 
   if (!joystick_)
   {
+    std::optional<unitree_go::msg::WirelessController> eval_command;
+    {
+      std::lock_guard<std::mutex> lock(eval_wireless_mutex_);
+      eval_command = eval_wireless_;
+    }
+    if (eval_command)
+    {
+      // Same 40-byte layout as JoystickState::RemoteData(); keys use the Buttons() bits.
+      const std::uint16_t buttons = static_cast<std::uint16_t>(eval_command->keys);
+      const float l2 = (buttons & (1u << 5)) ? 1.0f : 0.0f;
+      const float axes[5] = {eval_command->lx, eval_command->rx, eval_command->ry, l2,
+                             eval_command->ly};
+      snapshot.wireless_remote.fill(0);
+      snapshot.wireless_remote[0] = 0xFE;
+      snapshot.wireless_remote[1] = 0xEF;
+      std::memcpy(snapshot.wireless_remote.data() + 2, &buttons, sizeof(buttons));
+      std::memcpy(snapshot.wireless_remote.data() + 4, axes, sizeof(axes));
+    }
     return snapshot;
   }
   joystick_->Update();
@@ -601,6 +620,20 @@ Ros2BridgeBase::CommonStateSnapshot Ros2BridgeBase::CaptureCommonState()
   snapshot.wireless_controller.ry = state.ry;
   snapshot.wireless_controller.keys = state.Buttons();
   return snapshot;
+}
+
+void Ros2BridgeBase::EnableEvalWirelessRemote()
+{
+  if (joystick_ || eval_wireless_subscription_)
+  {
+    return;
+  }
+  eval_wireless_subscription_ = node_->create_subscription<unitree_go::msg::WirelessController>(
+      "/wirelesscontroller", rclcpp::QoS(rclcpp::KeepLast(1)).reliable(),
+      [this](unitree_go::msg::WirelessController::ConstSharedPtr message) {
+        std::lock_guard<std::mutex> lock(eval_wireless_mutex_);
+        eval_wireless_ = *message;
+      });
 }
 
 void Ros2BridgeBase::PublishCommonState(const CommonStateSnapshot& snapshot)

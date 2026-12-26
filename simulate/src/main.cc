@@ -19,6 +19,7 @@
 #undef private
 #undef protected
 
+#include <algorithm>
 #include <chrono>
 #include <atomic>
 #include <cstdint>
@@ -96,6 +97,8 @@ public:
   std::vector<double> f_ = {0, 0, 0};
 };
 inline ElasticBand elastic_band;
+// Sim time at which an eval /start_episode began releasing the band; < 0 when idle.
+inline double elastic_band_release_t0 = -1.0;
 
 
 namespace
@@ -545,6 +548,12 @@ namespace
         sim.pert.active = 0;
         sim.pert.select = 0;
         elastic_band.f_ = {0.0, 0.0, 0.0};
+        elastic_band_release_t0 = -1.0;
+        if (param::config.elastic_band_reset_length)
+        {
+          elastic_band.enable_ = true;
+          elastic_band.length_ = *param::config.elastic_band_reset_length;
+        }
         robot_bridge->ClearForReset();
         if (motor_curve)
         {
@@ -588,6 +597,13 @@ namespace
       {
         std::string error;
         const bool success = episode_manager->Start(d, start_stamp, &error);
+        if (success && param::config.enable_elastic_band == 1 &&
+            param::config.elastic_band_release_s >= 0.0 && elastic_band.enable_)
+        {
+          elastic_band_release_t0 = d->time;
+          std::printf("[eval] elastic band release started at sim t=%.3f s (%.3f s ramp)\n",
+                      d->time, param::config.elastic_band_release_s);
+        }
         episode_manager->CompleteStart(
             success, success ? "episode started" : std::move(error),
             episode_manager->episode_id());
@@ -887,6 +903,23 @@ namespace
                     std::vector<double> dx = {d->qvel[0], d->qvel[1], d->qvel[2]};
 
                     elastic_band.Advance(x, dx);
+                    if (elastic_band_release_t0 >= 0.0)
+                    {
+                      const double release_s = param::config.elastic_band_release_s;
+                      const double scale = release_s > 0.0
+                          ? std::clamp(1.0 - (d->time - elastic_band_release_t0) / release_s, 0.0, 1.0)
+                          : 0.0;
+                      for (double& f : elastic_band.f_)
+                      {
+                        f *= scale;
+                      }
+                      if (scale <= 0.0)
+                      {
+                        elastic_band.enable_ = false;
+                        elastic_band_release_t0 = -1.0;
+                        std::printf("[eval] elastic band released at sim t=%.3f s\n", d->time);
+                      }
+                    }
 
                     d->xfrc_applied[param::config.band_attached_link] = elastic_band.f_[0];
                     d->xfrc_applied[param::config.band_attached_link + 1] = elastic_band.f_[1];

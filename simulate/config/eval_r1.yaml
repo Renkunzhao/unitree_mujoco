@@ -1,0 +1,16 @@
+# R1 automated sim2sim overlay (flat rigid ground, client-side scoring).
+#   ros2 run unitree_mujoco unitree_mujoco --config "$PWD/src/unitree_mujoco/simulate/config/r1.yaml" \
+#     --eval "$PWD/src/unitree_mujoco/simulate/config/eval_r1.yaml" --no-viewer --no-joystick
+# Humanoids cannot be stood up from the floor by FixStand, so the virtual hoist of r1.yaml
+# (torso_link, anchor (0, 0, 3) m, k=200 N/m, c=100 N s/m) is scheduled per episode:
+# - /reset_episode re-enables it at reset_length. 0.85 m holds ~96% of the 28.93 kg model weight
+#   when the robot stands in the default FixStand pose (pelvis 0.734 m, torso_link 0.783 m), so
+#   the feet touch the ground lightly (0.78 m would leave them ~2 cm above it).
+# - /start_episode (sent right after START hands over to the policy) ramps the band force to zero
+#   over release_s of sim time, imitating a gantry being lowered, then disables the band.
+# Both values are 建议值，未经用户确认; they only affect the hoist, not robot/contact physics.
+episode_services: true
+episode_timeout_s: 120.0
+elastic_band:
+  reset_length: 0.85
+  release_s: 0.5
