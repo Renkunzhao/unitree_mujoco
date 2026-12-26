@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <cstdint>
@@ -94,16 +96,44 @@ struct MotorGroupCurveConfig
     double effort_limit = 0.0;
     double saturation_effort = 0.0;
     double velocity_limit = 0.0;
+    double kt = 0.0;
+};
+
+struct BusLimitConfig
+{
+    bool enabled = false;
+    std::string action = "trip";          // "trip" or "clamp"
+    double max_current_a = 85.0;
+    double trip_duration_s = 0.0;         // Sustained over-current duration (0.0 = instant; Go2 BMS = 0.10 s)
+    double instant_max_current_a = 0.0;   // Optional zero-delay hard cap (0.0 = disabled; Go2 BMS = 105.0 A)
+    double max_voltage_v = 33.8;          // 2026-11-27 Scheme A confirmed OVP threshold
+    double max_regen_current_a = 15.0;    // Sustained regen threshold (Go2 BMS 2026-12-17 = 10.0 A)
+    int regen_trip_substeps = 50;         // Confirmed debounce window (50 x 2 ms = 0.10 s)
+    double idle_power_w = 45.0;           // 建议值，未经用户确认 (mainboard ~21 W + Orin NX dock ~24 W)
+    double board_idle_power_w = 21.0;     // 建议值，未经用户确认 (mainboard-only idle for /lowstate.power_a)
+    double motor_r_eq_ohm = 0.2290;       // 建议值，未经用户确认 (calibrated winding+MOSFET R_eq)
+    double drive_efficiency = 1.0;
+    double regen_efficiency = 1.0;
+    double battery_internal_resistance_ohm = 0.0;
 };
 
 struct MotorCurveConfig
 {
     bool enabled = false;
+    bool override_xml_ctrlrange = false;
     std::string mode = "dc_motor";
     double nominal_voltage_v = 28.8;
     double bus_voltage_v = 28.8;
-    MotorGroupCurveConfig hip_thigh{23.70, 66.33, 34.64};
-    MotorGroupCurveConfig calf{45.43, 127.15, 18.07};
+    MotorGroupCurveConfig hip_thigh{23.70, 66.33, 34.64, 0.63895};
+    MotorGroupCurveConfig calf{45.43, 127.15, 18.07, 1.2248};
+    BusLimitConfig bus_limit;
+    // Positive-work mechanical transmission efficiency (gearbox + bearings):
+    //   tau_joint = tau_motor * (1 + (eta_mech - 1) * max(0, tanh(sign(tau_motor) * dq / eta_vel_scale)))
+    // Only positive (motoring) work is reduced; static holding and braking stay at 100 %.
+    // The electrical model keeps using the motor-side torque. 1.0 = disabled (backward compatible);
+    // nominal 0.80 is 建议值，未经用户确认.
+    double eta_mech = 1.0;
+    double eta_vel_scale = 0.5;
 };
 
 inline void load_motor_group_curve_yaml(
@@ -129,6 +159,79 @@ inline void load_motor_group_curve_yaml(
     {
         group.velocity_limit = node["velocity_limit"].as<double>();
     }
+    if (node["kt"])
+    {
+        group.kt = node["kt"].as<double>();
+    }
+}
+
+inline void load_bus_limit_yaml(const YAML::Node& node, BusLimitConfig& bus)
+{
+    if (!node)
+    {
+        return;
+    }
+    if (!node.IsMap())
+    {
+        throw std::runtime_error("motor_curve.bus_limit must be a YAML map");
+    }
+    if (node["enabled"])
+    {
+        bus.enabled = node["enabled"].as<bool>();
+    }
+    if (node["action"])
+    {
+        bus.action = node["action"].as<std::string>();
+    }
+    if (node["max_current_a"])
+    {
+        bus.max_current_a = node["max_current_a"].as<double>();
+    }
+    if (node["trip_duration_s"])
+    {
+        bus.trip_duration_s = node["trip_duration_s"].as<double>();
+    }
+    if (node["instant_max_current_a"])
+    {
+        bus.instant_max_current_a = node["instant_max_current_a"].as<double>();
+    }
+    if (node["max_voltage_v"])
+    {
+        bus.max_voltage_v = node["max_voltage_v"].as<double>();
+    }
+    if (node["max_regen_current_a"])
+    {
+        bus.max_regen_current_a = node["max_regen_current_a"].as<double>();
+    }
+    if (node["regen_trip_substeps"])
+    {
+        bus.regen_trip_substeps = node["regen_trip_substeps"].as<int>();
+    }
+    if (node["idle_power_w"])
+    {
+        bus.idle_power_w = node["idle_power_w"].as<double>();
+    }
+    if (node["board_idle_power_w"])
+    {
+        bus.board_idle_power_w = node["board_idle_power_w"].as<double>();
+    }
+    if (node["motor_r_eq_ohm"])
+    {
+        bus.motor_r_eq_ohm = node["motor_r_eq_ohm"].as<double>();
+    }
+    if (node["drive_efficiency"])
+    {
+        bus.drive_efficiency = node["drive_efficiency"].as<double>();
+    }
+    if (node["regen_efficiency"])
+    {
+        bus.regen_efficiency = node["regen_efficiency"].as<double>();
+    }
+    if (node["battery_internal_resistance_ohm"])
+    {
+        bus.battery_internal_resistance_ohm =
+            node["battery_internal_resistance_ohm"].as<double>();
+    }
 }
 
 inline void load_motor_curve_yaml(const YAML::Node& node, MotorCurveConfig& curve)
@@ -144,6 +247,10 @@ inline void load_motor_curve_yaml(const YAML::Node& node, MotorCurveConfig& curv
     if (node["enabled"])
     {
         curve.enabled = node["enabled"].as<bool>();
+    }
+    if (node["override_xml_ctrlrange"])
+    {
+        curve.override_xml_ctrlrange = node["override_xml_ctrlrange"].as<bool>();
     }
     if (node["mode"])
     {
@@ -165,6 +272,18 @@ inline void load_motor_curve_yaml(const YAML::Node& node, MotorCurveConfig& curv
     {
         load_motor_group_curve_yaml(node["calf"], curve.calf, "motor_curve.calf");
     }
+    if (node["eta_mech"])
+    {
+        curve.eta_mech = node["eta_mech"].as<double>();
+    }
+    if (node["eta_vel_scale"])
+    {
+        curve.eta_vel_scale = node["eta_vel_scale"].as<double>();
+    }
+    if (node["bus_limit"])
+    {
+        load_bus_limit_yaml(node["bus_limit"], curve.bus_limit);
+    }
 }
 
 inline void validate_motor_group_curve(
@@ -172,10 +291,74 @@ inline void validate_motor_group_curve(
 {
     if (!std::isfinite(group.effort_limit) || group.effort_limit <= 0.0 ||
         !std::isfinite(group.saturation_effort) || group.saturation_effort < group.effort_limit ||
-        !std::isfinite(group.velocity_limit) || group.velocity_limit <= 0.0)
+        !std::isfinite(group.velocity_limit) || group.velocity_limit <= 0.0 ||
+        !std::isfinite(group.kt) || group.kt < 0.0)
     {
         throw std::runtime_error(
-            field_name + " must have finite positive limits and saturation_effort >= effort_limit");
+            field_name + " must have finite positive limits, kt >= 0, and saturation_effort >= effort_limit");
+    }
+}
+
+inline void validate_bus_limit_config(const MotorCurveConfig& curve)
+{
+    const auto& bus = curve.bus_limit;
+    if (bus.action != "trip" && bus.action != "clamp")
+    {
+        throw std::runtime_error("motor_curve.bus_limit.action must be 'trip' or 'clamp'");
+    }
+    if (!std::isfinite(bus.max_current_a) || bus.max_current_a <= 0.0)
+    {
+        throw std::runtime_error("motor_curve.bus_limit.max_current_a must be finite and positive");
+    }
+    if (!std::isfinite(bus.instant_max_current_a) || bus.instant_max_current_a < 0.0 ||
+        (bus.instant_max_current_a > 0.0 && bus.instant_max_current_a < bus.max_current_a))
+    {
+        throw std::runtime_error(
+            "motor_curve.bus_limit.instant_max_current_a must be 0 (disabled) or >= max_current_a");
+    }
+    if (!std::isfinite(bus.max_voltage_v) || bus.max_voltage_v <= 1.0)
+    {
+        throw std::runtime_error("motor_curve.bus_limit.max_voltage_v must be finite and > 1.0 V");
+    }
+    if (!std::isfinite(bus.max_regen_current_a) || bus.max_regen_current_a <= 0.0 ||
+        bus.regen_trip_substeps < 1)
+    {
+        throw std::runtime_error(
+            "motor_curve.bus_limit.max_regen_current_a must be > 0 and regen_trip_substeps >= 1");
+    }
+    if (!std::isfinite(bus.trip_duration_s) || bus.trip_duration_s < 0.0 ||
+        !std::isfinite(bus.idle_power_w) || bus.idle_power_w < 0.0 ||
+        !std::isfinite(bus.board_idle_power_w) || bus.board_idle_power_w < 0.0 ||
+        !std::isfinite(bus.motor_r_eq_ohm) || bus.motor_r_eq_ohm < 0.0 ||
+        !std::isfinite(bus.battery_internal_resistance_ohm) ||
+        bus.battery_internal_resistance_ohm < 0.0)
+    {
+        throw std::runtime_error(
+            "motor_curve.bus_limit duration, idle powers, and resistances must be finite and non-negative");
+    }
+    if (!std::isfinite(bus.drive_efficiency) || bus.drive_efficiency <= 0.0 ||
+        bus.drive_efficiency > 1.0)
+    {
+        throw std::runtime_error("motor_curve.bus_limit.drive_efficiency must lie in (0, 1]");
+    }
+    if (!std::isfinite(bus.regen_efficiency) || bus.regen_efficiency < 0.0 ||
+        bus.regen_efficiency > 1.0)
+    {
+        throw std::runtime_error("motor_curve.bus_limit.regen_efficiency must lie in [0, 1]");
+    }
+    if (curve.enabled && bus.enabled)
+    {
+        if (curve.hip_thigh.kt <= 0.0 || curve.calf.kt <= 0.0)
+        {
+            throw std::runtime_error(
+                "motor_curve.hip_thigh.kt and motor_curve.calf.kt must be positive when bus_limit.enabled=true");
+        }
+        if (bus.battery_internal_resistance_ohm > 0.0 &&
+            (curve.bus_voltage_v - bus.battery_internal_resistance_ohm * bus.max_current_a) <= 1.0)
+        {
+            throw std::runtime_error(
+                "motor_curve.bus_limit battery internal resistance exceeds bus_voltage_v at max_current_a");
+        }
     }
 }
 
@@ -190,8 +373,36 @@ inline void validate_motor_curve_config(const MotorCurveConfig& curve)
     {
         throw std::runtime_error("motor_curve voltages must be finite and positive");
     }
+    if (!std::isfinite(curve.eta_mech) || curve.eta_mech <= 0.0 || curve.eta_mech > 1.0)
+    {
+        throw std::runtime_error("motor_curve.eta_mech must lie in (0, 1]");
+    }
+    if (!std::isfinite(curve.eta_vel_scale) || curve.eta_vel_scale <= 0.0)
+    {
+        throw std::runtime_error("motor_curve.eta_vel_scale must be finite and positive");
+    }
     validate_motor_group_curve(curve.hip_thigh, "motor_curve.hip_thigh");
     validate_motor_group_curve(curve.calf, "motor_curve.calf");
+    validate_bus_limit_config(curve);
+}
+
+inline void ApplyMotorBoost(
+    MotorCurveConfig& curve,
+    const MotorGroupCurveConfig& base_hip_thigh,
+    const MotorGroupCurveConfig& base_calf)
+{
+    curve.enabled = true;
+    curve.override_xml_ctrlrange = true;
+    curve.hip_thigh.effort_limit = 2.0 * base_hip_thigh.effort_limit;
+    curve.hip_thigh.saturation_effort = 2.0 * base_hip_thigh.saturation_effort;
+    curve.hip_thigh.velocity_limit = 2.0 * base_hip_thigh.velocity_limit;
+    curve.hip_thigh.kt = base_hip_thigh.kt;
+    curve.calf.effort_limit = 2.0 * base_calf.effort_limit;
+    curve.calf.saturation_effort = 2.0 * base_calf.saturation_effort;
+    curve.calf.velocity_limit = 2.0 * base_calf.velocity_limit;
+    curve.calf.kt = base_calf.kt;
+    curve.bus_limit.enabled = false;
+    curve.bus_limit.battery_internal_resistance_ohm = 0.0;
 }
 
 template <std::size_t N>
@@ -222,6 +433,7 @@ inline struct SimulationConfig
     std::filesystem::path bed_xml;
     std::string trampoline_robot_xml;
     bool ground_foot_001 = false;
+    bool boost = false;
 
     void ApplyBed(const std::string& bed_value, const std::filesystem::path& base_dir)
     {
@@ -272,7 +484,8 @@ inline struct SimulationConfig
                         std::optional<bool> depth_camera_override,
                         std::optional<std::filesystem::path> eval_override =
                             std::nullopt,
-                        std::optional<std::string> bed_override = std::nullopt)
+                        std::optional<std::string> bed_override = std::nullopt,
+                        std::optional<bool> boost_override = std::nullopt)
     {
         try
         {
@@ -287,6 +500,10 @@ inline struct SimulationConfig
                 {
                     ApplyBed(bed_value, std::filesystem::absolute(filename).parent_path());
                 }
+            }
+            if (cfg["boost"])
+            {
+                boost = cfg["boost"].as<bool>();
             }
             use_joystick = cfg["use_joystick"].as<int>();
             joystick_type = cfg["joystick_type"].as<std::string>();
@@ -333,6 +550,10 @@ inline struct SimulationConfig
                     {
                         ClearBed();
                     }
+                }
+                if (eval["boost"])
+                {
+                    boost = eval["boost"].as<bool>();
                 }
                 // Deprecated boolean alias for episode_monitor: beam.
                 if (eval["beam_monitor"].as<bool>(false))
@@ -388,12 +609,22 @@ inline struct SimulationConfig
                 }
             }
 
-            validate_motor_curve_config(motor_curve);
-
+            const MotorGroupCurveConfig base_hip_thigh = motor_curve.hip_thigh;
+            const MotorGroupCurveConfig base_calf = motor_curve.calf;
             if (bed_override && !bed_override->empty())
             {
                 ApplyBed(*bed_override, std::filesystem::current_path());
             }
+            if (boost_override)
+            {
+                boost = *boost_override;
+            }
+            if (boost)
+            {
+                ApplyMotorBoost(motor_curve, base_hip_thigh, base_calf);
+            }
+
+            validate_motor_curve_config(motor_curve);
 
             const auto camera = cfg["depth_camera"];
             depth_camera.enabled = depth_camera_override
@@ -498,6 +729,8 @@ inline po::variables_map helper(int argc, char** argv, const std::filesystem::pa
          "Go2 surface: path to a bed .xml file, ground, or ground_001")
         ("ground-foot-001", po::value<bool>(&config.ground_foot_001)->implicit_value(true),
          "Use go2_trampoline.xml on a rigid ground scene")
+        ("boost", po::value<bool>()->implicit_value(true),
+         "Enable simulation-only 2.0x motor envelope (disables 85 A bus_limit and R_batt sag unless overridden)")
         ("depth-camera", po::value<bool>(&config.depth_camera.enabled)->implicit_value(true),
          "Enable the configured ROS 2 depth camera")
         ("no-viewer", po::value<bool>(&config.no_viewer)->implicit_value(true),
@@ -522,6 +755,40 @@ inline po::variables_map helper(int argc, char** argv, const std::filesystem::pa
          "Motor T-omega mode: dc_motor or motoring_only")
         ("motor-bus-voltage", po::value<double>(&config.motor_curve.bus_voltage_v),
          "DC bus voltage in Volts for motor T-omega scaling")
+        ("eta-mech", po::value<double>(&config.motor_curve.eta_mech),
+         "Positive-work mechanical transmission efficiency in (0, 1] (1.0 = off)")
+        ("eta-vel-scale", po::value<double>(&config.motor_curve.eta_vel_scale),
+         "Joint-speed scale (rad/s) of the tanh gate of --eta-mech (default 0.5)")
+        ("motor-override-xml-ctrlrange",
+         po::value<bool>(&config.motor_curve.override_xml_ctrlrange)->implicit_value(true),
+         "Allow motor_curve effort_limit to override XML actuator ctrlrange/forcerange")
+        ("motor-bus-limit",
+         po::value<bool>(&config.motor_curve.bus_limit.enabled)->implicit_value(true),
+         "Enable physical DC-bus current limit inside MotorCurveLimiter")
+        ("motor-bus-limit-action",
+         po::value<std::string>(&config.motor_curve.bus_limit.action),
+         "DC-bus over-current action: trip (cutoff latch until reset) or clamp (analytic scaling)")
+        ("motor-bus-current-limit",
+         po::value<double>(&config.motor_curve.bus_limit.max_current_a),
+         "Maximum allowed DC-bus current in Amperes before trip or clamp")
+        ("motor-bus-trip-duration",
+         po::value<double>(&config.motor_curve.bus_limit.trip_duration_s),
+         "Continuous over-current duration in seconds before DC-bus trip (0 = instant)")
+        ("motor-bus-instant-current-limit",
+         po::value<double>(&config.motor_curve.bus_limit.instant_max_current_a),
+         "Instantaneous zero-delay DC-bus discharge current hard cap in Amperes (0 = disabled)")
+        ("motor-bus-max-voltage",
+         po::value<double>(&config.motor_curve.bus_limit.max_voltage_v),
+         "Maximum DC-bus terminal voltage in Volts before Scheme A over-voltage trip")
+        ("motor-bus-regen-current-limit",
+         po::value<double>(&config.motor_curve.bus_limit.max_regen_current_a),
+         "Maximum sustained net regeneration current magnitude in Amperes before Scheme A trip")
+        ("motor-bus-regen-trip-substeps",
+         po::value<int>(&config.motor_curve.bus_limit.regen_trip_substeps),
+         "Consecutive substeps exceeding max_regen_current_a before Scheme A regen trip")
+        ("motor-battery-internal-resistance",
+         po::value<double>(&config.motor_curve.bus_limit.battery_internal_resistance_ohm),
+         "Battery + harness internal resistance in Ohms for dynamic V_eff sag")
         ("record-video",
          po::value<std::filesystem::path>(&config.record_video),
          "Optional MP4 path for offscreen tracking video recording via ffmpeg")
@@ -554,7 +821,9 @@ inline po::variables_map helper(int argc, char** argv, const std::filesystem::pa
                                vm["eval"].as<std::filesystem::path>())
                          : std::nullopt,
         vm.count("bed") ? std::optional<std::string>(vm["bed"].as<std::string>())
-                        : std::nullopt);
+                        : std::nullopt,
+        vm.count("boost") ? std::optional<bool>(vm["boost"].as<bool>())
+                          : std::nullopt);
     po::notify(vm);
     if (vm.count("scene"))
     {

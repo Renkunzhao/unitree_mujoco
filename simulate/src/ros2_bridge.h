@@ -9,6 +9,7 @@
 #include <unitree_go/msg/sport_mode_state.hpp>
 #include <unitree_go/msg/wireless_controller.hpp>
 
+#include "motor_curve.h"
 #include "physics_joystick.h"
 
 class Ros2BridgeBase
@@ -20,6 +21,7 @@ public:
   virtual void ApplyCommand() = 0;
   virtual void CaptureState() = 0;
   virtual void ClearForReset() = 0;
+  virtual void SetBusTelemetry(const BusTelemetry&) {}
 
   void StartStatePublisher();
 

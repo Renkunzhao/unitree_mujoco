@@ -56,6 +56,7 @@ public:
       const builtin_interfaces::msg::Time& published_stamp);
   std::uint64_t episode_id() const;
   bool running() const;
+  bool waiting_after_reset() const;
 
 private:
   using EpisodeStatus = unitree_mujoco::msg::EpisodeStatus;

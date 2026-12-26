@@ -24,10 +24,27 @@ motor_curve:
     effort_limit: 23.70
     saturation_effort: 66.33
     velocity_limit: 34.64
+    kt: 0.63895           # 建议值，未经用户确认 (calibrated phase torque constant Nm/A_phase_proxy)
   calf:                   # 12.134:1 total ratio
     effort_limit: 45.43
     saturation_effort: 127.15
     velocity_limit: 18.07
+    kt: 1.2248            # 建议值，未经用户确认 (0.63895 * 1.91687 ratio)
+  bus_limit:
+    enabled: true
+    action: "trip"        # "trip" (real BMS 85 A x 100 ms / 105 A instant / -10 A x 100 ms latch) or "clamp"
+    max_current_a: 85.0   # 2026-11-27 / 2026-12-17 user-confirmed 85 A sustained discharge cutoff
+    trip_duration_s: 0.10 # 2026-12-17 EST user-confirmed BMS 100 ms sustained over-current window (50 x 2 ms)
+    instant_max_current_a: 105.0  # 2026-12-17 EST user-confirmed zero-delay hard cap (> 102.72 A hw peak)
+    max_voltage_v: 33.8   # 2026-11-27 Scheme A confirmed OVP threshold (V_eff > 33.8 V)
+    max_regen_current_a: 10.0  # 2026-12-17 EST user-confirmed BMS sustained regen threshold (-10 A)
+    regen_trip_substeps: 50    # Confirmed debounce window (50 x 2 ms = 0.10 s)
+    idle_power_w: 45.0    # 建议值，未经用户确认 (mainboard ~21 W + Orin NX dock ~24 W)
+    board_idle_power_w: 21.0  # 建议值，未经用户确认 (mainboard-only idle for /lowstate.power_a)
+    motor_r_eq_ohm: 0.2290    # 建议值，未经用户确认 (calibrated winding+MOSFET R_eq)
+    drive_efficiency: 1.0
+    regen_efficiency: 1.0
+    battery_internal_resistance_ohm: 0.036  # 建议值，未经用户确认 (calibrated 36 mOhm battery+harness R_batt; V_eff = V_oc - R_batt * I_total)
 
 # Hardware camera calibration. Task overlays may set `depth_camera.enabled`
 # and `depth_camera.noise`; mount/profile/frames stay here.

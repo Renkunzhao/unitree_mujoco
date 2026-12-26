@@ -128,6 +128,15 @@ namespace
   std::mt19937 payload_random;
   std::optional<payload::Sample> current_payload;
   std::atomic_bool physics_failed{false};
+  bool reset_frame0_guard = true;
+  double last_physics_time_s = -1.0;
+  // Settle grace after startup or a GUI/Backspace mj_resetData so teleporting from
+  // standing/flip to XML qpos=0 at z=1.0 m does not false-trip the 85 A bus breaker before
+  // the robot lands and settles (建议值，未经用户确认). It also applies with --eval: only
+  // service-driven episode resets (/reset_episode) clear it, so those keep the strict
+  // frame-0-only exemption of the sim2sim trip contract.
+  constexpr double kInteractiveResetGraceS = 2.0;
+  bool manual_reset_grace = true;
 
   using Seconds = std::chrono::duration<double>;
 
@@ -537,8 +546,19 @@ namespace
         sim.pert.select = 0;
         elastic_band.f_ = {0.0, 0.0, 0.0};
         robot_bridge->ClearForReset();
+        if (motor_curve)
+        {
+          motor_curve->Reset();
+        }
+        reset_frame0_guard = true;
+        manual_reset_grace = false;
+        last_physics_time_s = -1.0;
 
         mj_forward(m, d);
+        if (motor_curve)
+        {
+          robot_bridge->SetBusTelemetry(motor_curve->last_telemetry());
+        }
         robot_bridge->CaptureState();
         const builtin_interfaces::msg::Time reset_stamp = robot_node->now();
         const std::uint64_t depth_generation =
@@ -581,8 +601,37 @@ namespace
     return reset_applied;
   }
 
-  void PrepareControlsForStep(bool add_ctrl_noise)
+  void PrepareControlsForStep(bool add_ctrl_noise, bool advance_bus_state)
   {
+    const bool external_time_rewind =
+        (m && d && last_physics_time_s >= 0.0 && d->time + 1.0e-12 < last_physics_time_s);
+    if (external_time_rewind)
+    {
+      if (robot_bridge)
+      {
+        robot_bridge->ClearForReset();
+      }
+      if (motor_curve)
+      {
+        motor_curve->Reset();
+      }
+      reset_frame0_guard = true;
+      manual_reset_grace = true;
+      last_physics_time_s = d->time;
+      if (robot_node)
+      {
+        RCLCPP_INFO(
+            robot_node->get_logger(),
+            "Manual simulation reset detected; cleared bus trip latch and guarding bus trip until t=%.2fs%s",
+            kInteractiveResetGraceS,
+            episode_manager ? " (not an /reset_episode reset: any eval episode in progress is invalid)" : "");
+      }
+    }
+    else if (d && advance_bus_state)
+    {
+      last_physics_time_s = d->time;
+    }
+
     if (robot_bridge)
     {
       robot_bridge->ApplyCommand();
@@ -596,7 +645,34 @@ namespace
     }
     if (motor_curve)
     {
-      motor_curve->Apply(d);
+      const double dt_s = (advance_bus_state && m) ? m->opt.timestep : 0.0;
+      const bool waiting = (episode_manager && episode_manager->waiting_after_reset());
+      const bool interactive_reset_grace =
+          (manual_reset_grace && d && d->time + 1.0e-12 < kInteractiveResetGraceS);
+      const bool allow_bus_trip =
+          advance_bus_state && !waiting && !reset_frame0_guard && !interactive_reset_grace;
+      const bool tripped_now = motor_curve->Apply(d, dt_s, allow_bus_trip);
+      if (advance_bus_state && !waiting && !interactive_reset_grace)
+      {
+        reset_frame0_guard = false;
+      }
+      if (tripped_now && robot_node)
+      {
+        const auto& telemetry = motor_curve->last_telemetry();
+        const auto& bus_cfg = motor_curve->bus_limit_config();
+        RCLCPP_WARN(
+            robot_node->get_logger(),
+            "DC bus TRIP (%s) at t=%.4fs: I_raw=%.2fA V_pre=%.2fV (max_I=%.2fA x %.3fs, inst_I=%.2fA, max_V=%.2fV, regen_I=%.2fA x %d/%d); zeroing all motor torques until reset",
+            telemetry.trip_reason.empty() ? "unknown" : telemetry.trip_reason.c_str(),
+            d->time, telemetry.raw_current_a, telemetry.pre_trip_voltage_v,
+            bus_cfg.max_current_a, bus_cfg.trip_duration_s, bus_cfg.instant_max_current_a,
+            bus_cfg.max_voltage_v, bus_cfg.max_regen_current_a,
+            telemetry.regen_overcurrent_substeps, bus_cfg.regen_trip_substeps);
+      }
+      if (robot_bridge)
+      {
+        robot_bridge->SetBusTelemetry(motor_curve->last_telemetry());
+      }
     }
   }
 
@@ -770,7 +846,7 @@ namespace
               syncSim = d->time;
               sim.speed_changed = false;
 
-              PrepareControlsForStep(sim.ctrl_noise_std != 0);
+              PrepareControlsForStep(sim.ctrl_noise_std != 0, true);
 
               // run single step, let next iteration deal with timing
               mj_step(m, d);
@@ -818,7 +894,7 @@ namespace
                   }
                 }
 
-                PrepareControlsForStep(sim.ctrl_noise_std != 0);
+                PrepareControlsForStep(sim.ctrl_noise_std != 0, true);
 
                 // call mj_step
                 mj_step(m, d);
@@ -859,7 +935,7 @@ namespace
           else
           {
             // run mj_forward, to update rendering and joint sliders
-            PrepareControlsForStep(false);
+            PrepareControlsForStep(false, false);
             mj_forward(m, d);
             if (robot_bridge)
             {
@@ -930,17 +1006,36 @@ void PhysicsThread(mj::Simulate *sim, const char *filename, bool viewer_enabled)
             MotorCurveLimiter::FromModel(m, param::config.motor_curve));
         if (motor_curve->enabled())
         {
+          const auto& bus_cfg = motor_curve->bus_limit_config();
           RCLCPP_INFO(
               robot_node->get_logger(),
-              "Motor T-omega curve enabled: mode=%s bus_voltage=%.2fV (nominal=%.2fV, actuators=%zu)",
-              param::config.motor_curve.mode.c_str(), motor_curve->bus_voltage_v(),
-              motor_curve->nominal_voltage_v(), motor_curve->specs().size());
+              "Motor T-omega curve enabled: mode=%s boost=%s bus_voltage=%.2fV (nominal=%.2fV, override_xml_ctrlrange=%s, actuators=%zu, bus_limit=%s action=%s max_current=%.1fA trip_duration=%.4fs instant_max_current=%.1fA max_regen=%.1fAx%d idle_power=%.1fW r_eq=%.4fOhm r_batt=%.4fOhm)",
+              param::config.motor_curve.mode.c_str(),
+              param::config.boost ? "true" : "false",
+              motor_curve->bus_voltage_v(),
+              motor_curve->nominal_voltage_v(),
+              motor_curve->override_xml_ctrlrange() ? "true" : "false",
+              motor_curve->specs().size(),
+              bus_cfg.enabled ? "on" : "off",
+              bus_cfg.action.c_str(),
+              bus_cfg.max_current_a,
+              bus_cfg.trip_duration_s,
+              bus_cfg.instant_max_current_a,
+              bus_cfg.max_regen_current_a,
+              bus_cfg.regen_trip_substeps,
+              bus_cfg.idle_power_w,
+              bus_cfg.motor_r_eq_ohm,
+              bus_cfg.battery_internal_resistance_ohm);
         }
         else
         {
           RCLCPP_INFO(robot_node->get_logger(), "Motor T-omega curve disabled (XML ctrlrange only)");
         }
         robot_bridge = CreateRos2Bridge(robot_node, m, d);
+        if (motor_curve)
+        {
+          robot_bridge->SetBusTelemetry(motor_curve->last_telemetry());
+        }
         if (param::config.inertial_gt &&
             mj_name2id(m, mjOBJ_BODY, "base_link") >= 0)
         {
@@ -1045,6 +1140,11 @@ void user_key_cb(GLFWwindow* window, int key, int scancode, int act, int mods) {
     }
     if(key==GLFW_KEY_BACKSPACE && m && d) {
       mj_resetData(m, d);
+      if (motor_curve)
+      {
+        motor_curve->Reset();
+      }
+      reset_frame0_guard = true;
       mj_forward(m, d);
     }
   }

@@ -280,6 +280,12 @@ bool EpisodeManager::running() const
   return status_.outcome == EpisodeStatus::RUNNING;
 }
 
+bool EpisodeManager::waiting_after_reset() const
+{
+  std::lock_guard<std::mutex> lock(status_mutex_);
+  return status_.episode_id > 0 && status_.outcome == EpisodeStatus::WAITING;
+}
+
 void EpisodeManager::HandleReset(
     const std::shared_ptr<ResetEpisode::Request> request,
     std::shared_ptr<ResetEpisode::Response> response)

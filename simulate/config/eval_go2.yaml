@@ -1,7 +1,9 @@
-# Standard Go2 evaluation overlay: flat ground.
+# Standard Go2 evaluation overlay: flat ground, stock motors and battery.
 #   ros2 run unitree_mujoco unitree_mujoco --config simulate/config/go2.yaml --eval simulate/config/eval_go2.yaml
-# Load a bed kept outside this repository:
+# Load a bed kept outside this repository, or double the motor limits:
 #   ... --bed /path/to/bed.xml
+#   ... --boost
 bed: "ground"
+boost: false
 episode_services: true
 episode_timeout_s: 25.0

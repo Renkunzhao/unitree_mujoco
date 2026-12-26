@@ -133,11 +133,12 @@ c++ 仿真器的配置文件位于 `/simulate/config.yaml` 中：
 
 任务选择与机器人配置分离：`--config` 选择机器人（默认 `config.yaml`，Go2 用
 `config/go2.yaml`，后者包含硬件模型和相机标定），`--eval` 应用任务覆盖。Go2 使用
-`--config simulate/config/go2.yaml --eval simulate/config/eval_go2.yaml`：平地。可选参数：
+`--config simulate/config/go2.yaml --eval simulate/config/eval_go2.yaml`：平地，原厂电机和电池限制。可选参数：
 
 - `--bed <文件.xml>`：把仓库外的床插入 `scene_trampoline.xml`，并使用 `go2_trampoline.xml`。文件里只有床，
   不含机器人和 `<option>`。文件不存在会报错退出；日志记录路径和 `sha1sum`。`beds/disc3_3x3.xml` 是简单示例。
 - `--bed ground`、`--bed ground_001`：平地，后者使用 `go2_trampoline.xml`。
+- `--boost`：电机上限加倍，并关闭电池限制。
 - `--record-video <文件.mp4>`：离屏录制视频，需要 `ffmpeg`。
 ```yaml
 # 仿真器加载的机器人名称

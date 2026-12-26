@@ -7,12 +7,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <iomanip>
 #include <iostream>
 #include <limits>
 #include <mutex>
+#include <sstream>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
+
+#include <std_msgs/msg/string.hpp>
 
 #include <unitree_go/msg/detail/low_state__struct.h>
 #include <unitree_go/msg/low_cmd.hpp>
@@ -115,6 +119,8 @@ public:
 
     low_state_publisher_ =
         node_->create_publisher<unitree_go::msg::LowState>("/lowstate", StateQos());
+    bus_telemetry_publisher_ =
+        node_->create_publisher<std_msgs::msg::String>("/unitree_mujoco/bus_telemetry", StateQos());
     low_command_subscription_ = node_->create_subscription<unitree_go::msg::LowCmd>(
         "/lowcmd", CommandQos(),
         [this](unitree_go::msg::LowCmd::ConstSharedPtr message) {
@@ -164,6 +170,25 @@ public:
     AssignImu(imu, &next.low_state.imu_state);
     next.low_state.tick = static_cast<std::uint32_t>(std::llround(data_->time / 1.0e-3));
     next.low_state.wireless_remote = next.common.wireless_remote;
+    if (bus_telemetry_.valid)
+    {
+      if (bus_telemetry_.tripped)
+      {
+        next.low_state.power_v = 0.0f;
+        next.low_state.power_a = 0.0f;
+        next.low_state.bms_state.current = 0;
+      }
+      else
+      {
+        next.low_state.power_v = static_cast<float>(bus_telemetry_.voltage_v);
+        next.low_state.power_a = static_cast<float>(bus_telemetry_.board_current_a);
+        const long long bms_ma = std::llround(-1000.0 * bus_telemetry_.total_current_a);
+        next.low_state.bms_state.current = static_cast<std::int32_t>(std::clamp(
+            bms_ma,
+            static_cast<long long>(std::numeric_limits<std::int32_t>::min()),
+            static_cast<long long>(std::numeric_limits<std::int32_t>::max())));
+      }
+    }
 
     if (foot_force_address_ >= 0)
     {
@@ -201,6 +226,7 @@ public:
     std::unique_lock<std::mutex> lock(snapshot_mutex_, std::try_to_lock);
     if (lock.owns_lock())
     {
+      next.bus_telemetry = bus_telemetry_;
       snapshot_ = std::move(next);
       has_snapshot_ = true;
     }
@@ -211,6 +237,12 @@ public:
     std::lock_guard<std::mutex> lock(command_mutex_);
     low_command_ = unitree_go::msg::LowCmd();
     has_command_ = false;
+    bus_telemetry_ = BusTelemetry{};
+  }
+
+  void SetBusTelemetry(const BusTelemetry& telemetry) override
+  {
+    bus_telemetry_ = telemetry;
   }
 
 private:
@@ -218,6 +250,7 @@ private:
   {
     unitree_go::msg::LowState low_state;
     CommonStateSnapshot common;
+    BusTelemetry bus_telemetry;
   };
 
   void PublishSnapshot() override
@@ -235,6 +268,53 @@ private:
     snapshot.low_state.crc = MessageCrc(snapshot.low_state);
     low_state_publisher_->publish(snapshot.low_state);
     PublishCommonState(snapshot.common);
+
+    if (bus_telemetry_publisher_ && snapshot.bus_telemetry.valid)
+    {
+      const auto& tlm = snapshot.bus_telemetry;
+      std::ostringstream oss;
+      oss << std::fixed << std::setprecision(4)
+          << "{\"valid\":" << (tlm.valid ? "true" : "false")
+          << ",\"tripped\":" << (tlm.tripped ? "true" : "false")
+          << ",\"trip_reason\":\"" << tlm.trip_reason << "\""
+          << ",\"voltage_v\":" << tlm.voltage_v
+          << ",\"pre_trip_voltage_v\":" << tlm.pre_trip_voltage_v
+          << ",\"board_current_a\":" << tlm.board_current_a
+          << ",\"total_current_a\":" << tlm.total_current_a
+          << ",\"raw_current_a\":" << tlm.raw_current_a
+          << ",\"regen_overcurrent_substeps\":" << tlm.regen_overcurrent_substeps
+          << ",\"max_motor_bus_current_a\":" << tlm.max_motor_bus_current_a
+          << ",\"motor_over10_substeps\":" << tlm.motor_over10_substeps
+          << ",\"step_max_limit_penetration_rad\":" << tlm.step_max_limit_penetration_rad
+          << ",\"max_limit_penetration_rad\":" << tlm.max_limit_penetration_rad;
+      if (tlm.has_limit_clearance && std::isfinite(tlm.step_min_limit_clearance_rad) &&
+          std::isfinite(tlm.min_limit_clearance_rad))
+      {
+        oss << ",\"step_min_limit_clearance_rad\":" << tlm.step_min_limit_clearance_rad
+            << ",\"min_limit_clearance_rad\":" << tlm.min_limit_clearance_rad;
+      }
+      else
+      {
+        oss << ",\"step_min_limit_clearance_rad\":null"
+            << ",\"min_limit_clearance_rad\":null";
+      }
+      oss << ",\"limit_violation_steps\":" << tlm.limit_violation_steps
+          << ",\"total_eval_steps\":" << tlm.total_eval_steps
+          << ",\"limit_violation_rate\":" << tlm.limit_violation_rate
+          << ",\"motor_bus_current_a\":[";
+      for (std::size_t i = 0; i < tlm.motor_bus_current_a.size(); ++i)
+      {
+        if (i > 0)
+        {
+          oss << ',';
+        }
+        oss << tlm.motor_bus_current_a[i];
+      }
+      oss << "]}";
+      std_msgs::msg::String msg;
+      msg.data = oss.str();
+      bus_telemetry_publisher_->publish(msg);
+    }
   }
 
   static_assert(sizeof(unitree_go::msg::LowState) == sizeof(unitree_go__msg__LowState));
@@ -248,11 +328,13 @@ private:
   Snapshot snapshot_;
   bool has_snapshot_ = false;
   rclcpp::Publisher<unitree_go::msg::LowState>::SharedPtr low_state_publisher_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr bus_telemetry_publisher_;
   rclcpp::Subscription<unitree_go::msg::LowCmd>::SharedPtr low_command_subscription_;
   int foot_force_address_ = -1;
   int foot_position_address_ = -1;
   int foot_velocity_address_ = -1;
   double foot_size_ = 0.0;
+  BusTelemetry bus_telemetry_{};
 };
 
 class G1Bridge final : public Ros2BridgeBase
