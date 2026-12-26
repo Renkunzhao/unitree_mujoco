@@ -57,6 +57,7 @@ add_executable(unitree_mujoco
   simulate/src/motor_curve.cc
   simulate/src/payload.cc
   simulate/src/ros2_bridge.cc
+  simulate/src/video_recorder.cc
   simulate/src/joystick/joystick.cc
   simulate/src/lodepng/lodepng.cpp
   ${MUJOCO_DIR}/simulate/glfw_adapter.cc

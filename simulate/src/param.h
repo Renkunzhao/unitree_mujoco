@@ -241,6 +241,11 @@ inline struct SimulationConfig
     MotorCurveConfig motor_curve;
     DepthCameraConfig depth_camera;
 
+    std::filesystem::path record_video;
+    int record_width = 1280;
+    int record_height = 720;
+    double record_fps = 50.0;
+
     void load_from_yaml(const std::filesystem::path& filename,
                         std::optional<bool> depth_camera_override,
                         std::optional<std::filesystem::path> eval_override =
@@ -462,7 +467,19 @@ inline po::variables_map helper(int argc, char** argv, const std::filesystem::pa
         ("motor-curve-mode", po::value<std::string>(&config.motor_curve.mode),
          "Motor T-omega mode: dc_motor or motoring_only")
         ("motor-bus-voltage", po::value<double>(&config.motor_curve.bus_voltage_v),
-         "DC bus voltage in Volts for motor T-omega scaling");
+         "DC bus voltage in Volts for motor T-omega scaling")
+        ("record-video",
+         po::value<std::filesystem::path>(&config.record_video),
+         "Optional MP4 path for offscreen tracking video recording via ffmpeg")
+        ("record-width",
+         po::value<int>(&config.record_width),
+         "Recorded video width in pixels (default 1280)")
+        ("record-height",
+         po::value<int>(&config.record_height),
+         "Recorded video height in pixels (default 720)")
+        ("record-fps",
+         po::value<double>(&config.record_fps),
+         "Recorded video framerate in Hz (default 50.0)");
 
     po::variables_map vm;
     po::store(po::parse_command_line(argc, argv, desc), vm);
@@ -520,6 +537,12 @@ inline po::variables_map helper(int argc, char** argv, const std::filesystem::pa
     if (config.no_joystick)
     {
         config.use_joystick = 0;
+    }
+    if (!config.record_video.empty() &&
+        (config.record_width <= 0 || config.record_height <= 0 ||
+         !std::isfinite(config.record_fps) || config.record_fps <= 0.0))
+    {
+        throw std::runtime_error("record_width, record_height, and record_fps must be positive");
     }
 
     return vm;

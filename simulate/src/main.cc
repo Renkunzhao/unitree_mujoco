@@ -47,6 +47,7 @@
 #include "param.h"
 #include "payload.h"
 #include "ros2_bridge.h"
+#include "video_recorder.h"
 
 #define MUJOCO_PLUGIN_DIR "mujoco_plugin"
 extern "C"
@@ -118,6 +119,7 @@ namespace
   rclcpp::Node::SharedPtr camera_node;
   std::unique_ptr<Ros2BridgeBase> robot_bridge;
   std::unique_ptr<DepthCameraPublisher> depth_camera;
+  std::unique_ptr<VideoRecorder> video_recorder;
   std::unique_ptr<EpisodeMonitor> episode_monitor;
   std::unique_ptr<EpisodeManager> episode_manager;
   std::unique_ptr<inertial_gt::Publisher> inertial_gt_publisher;
@@ -421,6 +423,19 @@ namespace
         mju::strcpy_arr(loadError, camera_error.c_str());
         mju::strcpy_arr(sim.load_error, loadError);
         std::fprintf(stderr, "Depth camera configuration failed: %s\n", loadError);
+        mj_deleteModel(mnew);
+        return nullptr;
+      }
+    }
+
+    if (video_recorder)
+    {
+      std::string video_error;
+      if (!video_recorder->ConfigureModel(mnew, &video_error))
+      {
+        mju::strcpy_arr(loadError, video_error.c_str());
+        mju::strcpy_arr(sim.load_error, loadError);
+        std::fprintf(stderr, "Video recorder configuration failed: %s\n", loadError);
         mj_deleteModel(mnew);
         return nullptr;
       }
@@ -791,6 +806,10 @@ namespace
               {
                 depth_camera->CaptureIfDue(d);
               }
+              if (video_recorder)
+              {
+                video_recorder->CaptureIfDue(d);
+              }
             }
           }
 
@@ -904,6 +923,16 @@ void PhysicsThread(mj::Simulate *sim, const char *filename, bool viewer_enabled)
           sim->exitrequest.store(true);
         }
       }
+      if (!sim->exitrequest.load() && video_recorder)
+      {
+        std::string video_error;
+        if (!video_recorder->Start(m, &video_error))
+        {
+          std::fprintf(stderr, "Failed to start video recorder: %s\n", video_error.c_str());
+          physics_failed.store(true);
+          sim->exitrequest.store(true);
+        }
+      }
     }
     else
     {
@@ -918,6 +947,11 @@ void PhysicsThread(mj::Simulate *sim, const char *filename, bool viewer_enabled)
   // delete everything we allocated
   sim->exitrequest.store(true);
   const std::unique_lock<std::recursive_mutex> lock(sim->mtx);
+  if (video_recorder)
+  {
+    video_recorder->Stop();
+    video_recorder.reset();
+  }
   if (depth_camera)
   {
     depth_camera->Stop();
@@ -1038,10 +1072,20 @@ int main(int argc, char **argv)
       depth_camera =
           std::make_unique<DepthCameraPublisher>(camera_node, param::config.depth_camera, model_mutex);
     }
+    if (!param::config.record_video.empty())
+    {
+      VideoRecorder::Config rec_cfg;
+      rec_cfg.output_path = param::config.record_video;
+      rec_cfg.width = param::config.record_width;
+      rec_cfg.height = param::config.record_height;
+      rec_cfg.fps = param::config.record_fps;
+      video_recorder = std::make_unique<VideoRecorder>(rec_cfg, model_mutex);
+    }
   }
   catch (const std::exception& error)
   {
     std::fprintf(stderr, "Failed to initialize unitree_mujoco: %s\n", error.what());
+    video_recorder.reset();
     depth_camera.reset();
     camera_node.reset();
     robot_node.reset();
