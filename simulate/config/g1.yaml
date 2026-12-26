@@ -1,0 +1,25 @@
+# Unitree G1 29-DoF robot profile for unitree_mujoco, flat ground.
+# Launch interactive viewer + gamepad:
+#   ros2 run unitree_mujoco unitree_mujoco --config "$PWD/src/unitree_mujoco/simulate/config/g1.yaml"
+# Launch without viewer and gamepad:
+#   ros2 run unitree_mujoco unitree_mujoco --config "$PWD/src/unitree_mujoco/simulate/config/g1.yaml" --no-viewer --no-joystick
+robot: "g1"
+robot_scene: "scene_29dof.xml"
+eval: ""
+no_viewer: false
+
+use_joystick: 1
+joystick_type: "xbox"
+joystick_device: "/dev/input/js0"
+joystick_bits: 16
+
+print_scene_information: 1
+
+# Virtual spring hoist (attached to torso_link); use '8' to lower onto feet and '9' to release.
+enable_elastic_band: 1
+
+motor_curve:
+  enabled: false
+
+depth_camera:
+  enabled: false
