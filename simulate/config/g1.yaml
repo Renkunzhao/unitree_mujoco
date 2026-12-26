@@ -4,7 +4,7 @@
 # Launch without viewer and gamepad:
 #   ros2 run unitree_mujoco unitree_mujoco --config "$PWD/src/unitree_mujoco/simulate/config/g1.yaml" --no-viewer --no-joystick
 robot: "g1"
-robot_scene: "scene_29dof.xml"
+scene: "flat"
 eval: ""
 no_viewer: false
 

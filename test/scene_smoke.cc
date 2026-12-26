@@ -4,23 +4,14 @@
 #include <cstdio>
 #include <exception>
 #include <memory>
-#include <string>
 
-#include "bed_scene.h"
+#include "load_scene.h"
 
 namespace
 {
-int RunSmoke(const char* label, const char* file, const mjVFS* vfs)
+int RunSmoke(const char* label, const mjModel* m)
 {
-  char error[2048]{};
-  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> m(
-      mj_loadXML(file, vfs, error, sizeof(error)), mj_deleteModel);
-  if (!m)
-  {
-    std::fprintf(stderr, "FAIL %s: %s\n", label, error);
-    return 1;
-  }
-  std::unique_ptr<mjData, decltype(&mj_deleteData)> d(mj_makeData(m.get()), mj_deleteData);
+  std::unique_ptr<mjData, decltype(&mj_deleteData)> d(mj_makeData(m), mj_deleteData);
   if (!d)
   {
     return 2;
@@ -28,7 +19,7 @@ int RunSmoke(const char* label, const char* file, const mjVFS* vfs)
   for (int step = 0; step < 1000; ++step)
   {
     const double previous = d->time;
-    mj_step(m.get(), d.get());
+    mj_step(m, d.get());
     if (d->time <= previous)
     {
       std::fprintf(stderr, "Time reset: %s\n", label);
@@ -71,30 +62,18 @@ int RunSmoke(const char* label, const char* file, const mjVFS* vfs)
 
 int main(int argc, char** argv)
 {
-  if (argc == 4 && std::string(argv[1]) == "--bed")
+  if (argc != 3 && argc != 4)
   {
-    try
-    {
-      const std::filesystem::path scene_path(argv[2]);
-      const std::string bed_arg(argv[3]);
-      const std::string xml = param::BuildBedSceneXml(scene_path, param::ResolveBed(bed_arg));
-      param::ScopedMjVfs vfs;
-      vfs.AddBuffer(scene_path.string(), xml);
-      return RunSmoke(bed_arg.c_str(), scene_path.c_str(), vfs.get());
-    }
-    catch (const std::exception& exc)
-    {
-      std::fprintf(stderr, "FAIL %s: %s\n", argv[3], exc.what());
-      return 1;
-    }
+    std::fprintf(stderr, "Usage: %s <robot.xml> <scene.xml> [bed.xml]\n", argv[0]);
+    return 2;
   }
-  for (int arg = 1; arg < argc; ++arg)
+  try
   {
-    const int rc = RunSmoke(argv[arg], argv[arg], nullptr);
-    if (rc != 0)
-    {
-      return rc;
-    }
+    return RunSmoke(argv[2], LoadScene(argv[1], argv[2], argc == 4 ? argv[3] : "").get());
   }
-  return 0;
+  catch (const std::exception& error)
+  {
+    std::fprintf(stderr, "FAIL %s: %s\n", argv[2], error.what());
+    return 1;
+  }
 }

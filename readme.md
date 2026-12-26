@@ -6,7 +6,8 @@
 ## Directory Structure
 - `simulate`: Native ROS 2 and MuJoCo simulator (C++, recommended)
 - `simulate_python`: Simulator implemented based on unitree_sdk2_python and mujoco (Python)
-- `unitree_robots`: MJCF description files for robots supported by unitree_sdk2
+- `robots`: one folder per robot (`go2`, `g1`, `r1`), without any scene. `go2.xml` is generated
+- `scenes`: environments without a robot (`flat`, `terrain`, `bridge`, `trampoline`)
 - `terrain_tool`: Tool for generating terrain in simulation scenarios
 - `example`: Example programs
 
@@ -146,22 +147,22 @@ calibration) and `--eval` applies a task overlay. For Go2, use
 `--config simulate/config/go2.yaml --eval simulate/config/eval_go2.yaml`: flat ground
 with the stock motor and battery limits. Options:
 
-- `--bed <file.xml>` inserts a bed kept outside this repository into `scene_trampoline.xml`.
-  The file contains only the bed: no robot, no `<option>`.
-  It works for every robot that has this scene. A missing file is an error; the path and its `sha1sum`
-  are logged. `test/flex_bed.xml` is a small example.
-- `--bed ground` selects flat ground.
+- `--robot <name>` and `--scene <name or file.xml>` select the robot and the environment. They are joined in
+  memory, so any robot works in any scene and no file is needed per pair. `--robot-xml` selects another model of
+  the robot; `--model <file.xml>` loads a complete file instead.
+- `--bed <file.xml>` selects the trampoline scene with this bed. The file contains only the bed: no robot, no
+  `<option>`. A missing file is an error; the path and its `sha1sum` are logged. `test/flex_bed.xml` is a small
+  example. `--bed ground` removes a bed set in the YAML.
 - `--boost` doubles the motor limits and disables the battery limits.
 - `--record-video <file.mp4>` records the scene offscreen (needs `ffmpeg`).
 - `--aerial-disturbance <spec.yaml>` applies one angular impulse to the trunk in the first
   spinning flight of each episode. The keys are documented in `simulate/src/param.h`.
 ```yaml
 # Robot name loaded by the simulator
-# "go2", "b2", "b2w", "h1"
+# "go2", "g1" or "r1"
 robot: "go2"
-# Robot simulation scene file
-# For example, for go2, it refers to the scene.xml file in the /unitree_robots/go2/ folder
-robot_scene: "scene.xml"
+# Environment: a name in /scenes or a path to an .xml file
+scene: "flat"
 use_joystick: 1 # Simulate Unitree WirelessController using a gamepad
 joystick_type: "xbox" # support "xbox" and "switch" gamepad layout
 joystick_device: "/dev/input/js0" # Device path
@@ -170,8 +171,8 @@ joystick_bits: 16 # Some game controllers may only have 8-bit accuracy
 # Whether to output robot link, joint, sensor information, 1 for output
 print_scene_information: 1
 # Whether to use virtual tape, 1 to enable
-# Mainly used to simulate the hanging process of H1 robot initialization
-enable_elastic_band: 0 # For H1
+# Mainly used to hang a humanoid during initialization
+enable_elastic_band: 0
 ```
 
 ### ROS 2 depth camera
@@ -214,7 +215,7 @@ The default `config.yaml` uses `eval: ""` (no task configuration). Launch the be
 task with `--config simulate/config/go2.yaml --eval simulate/config/eval_beam.yaml`.
 An `eval` field inside a YAML file is relative to that file; a CLI `--eval` path is
 relative to the current directory (absolute paths also work).
-`eval_beam.yaml` sets `robot_scene`, `episode_monitor`, `episode_services`,
+`eval_beam.yaml` sets `scene`, `episode_monitor`, `episode_services`,
 `inertial_gt`, `episode_timeout_s`, `max_payload_count`, `payload_mode`,
 `payload_seed`, and the task's `depth_camera.enabled` / noise model.
 Camera calibration (mount, sensor profile, frames, topics) stays in the robot
@@ -256,10 +257,10 @@ streams.
 The configuration file for the Python simulator is located at `/simulate_python/config.py`:
 ```python
 # Robot name loaded by the simulator
-# "go2", "b2", "b2w", "h1"
+# "go2", "g1" or "r1"
 ROBOT = "go2"
-# Robot simulation scene file
-ROBOT_SCENE = "../unitree_robots/" + ROBOT + "/scene.xml"  # Robot scene
+# Environment: a name in /scenes except "trampoline"
+SCENE = "flat"
 # DDS domain id, it is recommended to distinguish from the real robot (default is 0 on the real robot)
 DOMAIN_ID = 1  # Domain id
 # Network interface name, for simulation, it is recommended to use the local loopback "lo"
@@ -272,7 +273,7 @@ JOYSTICK_TYPE = "xbox" # support "xbox" and "switch" gamepad layout
 JOYSTICK_DEVICE = 0 # Joystick number
 
 # Whether to use virtual tape, 1 to enable
-# Mainly used to simulate the hanging process of H1 robot initialization
+# Mainly used to hang a humanoid during initialization
 ENABLE_ELASTIC_BAND = False
 # Simulation time step (unit: s)
 # To ensure the reliability of the simulation, it needs to be greater than the time required for viewer.sync() to render once

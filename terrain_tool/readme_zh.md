@@ -5,30 +5,26 @@
 ```bash
 pip3 install noise opencv-python numpy 
 ```
-2. 打开 terrain_generator.py 修改开头的配置，这里以 Go2 机器人为例
+2. 打开 terrain_generator.py 修改开头的配置，生成的地形对所有机器人通用
 ```python
-
-# 机器人目录
-ROBOT = "go2"
-
 # 输入的场景文件 
-INPUT_SCENE_PATH = "./scene.xml"
+INPUT_SCENE_PATH = "../scenes/flat.xml"
 
 # 输出的
-OUTPUT_SCENE_PATH = "../unitree_robots/" + ROBOT + "/scene_terrain.xml"
+OUTPUT_SCENE_PATH = "../scenes/terrain.xml"
 ```
 3. 运行
 ```bash
 cd terrain_tool
 python3 ./terrain_generator.py
 ```
-程序将输出地形场景文件到`/unitree_robots/go2/scene_terrain.xml`。接着可以修改仿真器的配置文件`simulate/config.yaml`，将场景改为刚刚生成的 `scene_terrain.xml`:
+程序将输出地形场景文件到`/scenes/terrain.xml`。接着可以修改仿真器的配置文件`simulate/config.yaml`，将场景改为刚刚生成的 `terrain`:
 ```yaml
-robot_scene: "scene_terrain.xml"
+scene: "terrain"
 ```
 如果使用的是基于 python 的仿真器，则修改`simulate_python/config.py`：
 ```python
-ROBOT_SCENE = "../unitree_robots/" + ROBOT + "/scene_terrain.xml" 
+SCENE = "terrain"
 ```
 之后运行 unitree_mujoco 仿真器，可以看到所生成的地形。
 

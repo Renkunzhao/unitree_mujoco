@@ -1,7 +1,7 @@
 # Beam (bridge) task overlay for a Go2 robot profile.
 #   ros2 run unitree_mujoco unitree_mujoco --config config/go2.yaml --eval config/eval_beam.yaml
 # Explicit command-line arguments still override these values.
-robot_scene: "scene_bridge.xml"
+scene: "bridge"
 episode_monitor: "beam" # Ground-truth bridge outcome; empty disables monitoring.
 episode_services: true # Reset/start services for the automated evaluator.
 inertial_gt: true # Publish base-link inertial ground truth (beam observation).

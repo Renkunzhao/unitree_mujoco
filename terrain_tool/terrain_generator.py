@@ -3,9 +3,9 @@ import numpy as np
 import cv2
 import noise
 
-ROBOT = "go2"
-INPUT_SCENE_PATH = "./scene.xml"
-OUTPUT_SCENE_PATH = "../unitree_robots/" + ROBOT + "/scene_terrain.xml"
+INPUT_SCENE_PATH = "../scenes/flat.xml"
+OUTPUT_SCENE_PATH = "../scenes/terrain.xml"
+IMAGE_FOLDER = "terrain"  # next to the scene
 
 
 # zyx euler angle to quaternion
@@ -81,7 +81,8 @@ class TerrainGenerator:
         self.scene = xml_et.parse(INPUT_SCENE_PATH)
         self.root = self.scene.getroot()
         self.worldbody = self.root.find("worldbody")
-        self.asset = self.root.find("asset")
+        self.root.set("model", "terrain")
+        self.asset = xml_et.SubElement(self.root, "asset")
 
     # Add Box to scene
     def AddBox(self,
@@ -200,14 +201,14 @@ class TerrainGenerator:
                                             lacunarity=perlin_lacunarity)
                 terrain_image[y, x] = int((noise_value + 1) / 2 * 255)
 
-        cv2.imwrite("../unitree_robots/" + ROBOT + "/" + output_hfield_image,
+        cv2.imwrite("../scenes/" + IMAGE_FOLDER + "/" + output_hfield_image,
                     terrain_image)
 
         hfield = xml_et.SubElement(self.asset, "hfield")
         hfield.attrib["name"] = "perlin_hfield"
         hfield.attrib["size"] = list_to_str(
             [size[0] / 2.0, size[1] / 2.0, height_scale, negative_height])
-        hfield.attrib["file"] = "../" + output_hfield_image
+        hfield.attrib["file"] = IMAGE_FOLDER + "/" + output_hfield_image
 
         geo = xml_et.SubElement(self.worldbody, "geom")
         geo.attrib["type"] = "hfield"
@@ -237,14 +238,14 @@ class TerrainGenerator:
         terrain_image = cv2.cvtColor(resized_image, cv2.COLOR_BGR2GRAY)
         if invert_gray:
             terrain_image = 255 - position
-        cv2.imwrite("../unitree_robots/" + ROBOT + "/" + output_hfield_image,
+        cv2.imwrite("../scenes/" + IMAGE_FOLDER + "/" + output_hfield_image,
                     terrain_image)
 
         hfield = xml_et.SubElement(self.asset, "hfield")
         hfield.attrib["name"] = "image_hfield"
         hfield.attrib["size"] = list_to_str(
             [size[0] / 2.0, size[1] / 2.0, height_scale, negative_height])
-        hfield.attrib["file"] = "../" + output_hfield_image
+        hfield.attrib["file"] = IMAGE_FOLDER + "/" + output_hfield_image
 
         geo = xml_et.SubElement(self.worldbody, "geom")
         geo.attrib["type"] = "hfield"

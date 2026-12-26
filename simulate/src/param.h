@@ -16,7 +16,7 @@
 #include <boost/program_options.hpp>
 #include <yaml-cpp/yaml.h>
 
-#include "bed_scene.h"
+#include "scene_builder.h"
 
 namespace param
 {
@@ -556,8 +556,11 @@ inline void load_aerial_disturbance_yaml(const YAML::Node& node, AerialDisturban
 inline struct SimulationConfig
 {
     std::string robot;
-    std::filesystem::path robot_scene;
-    std::filesystem::path flat_scene;  // robot_scene without a bed
+    std::filesystem::path robot_xml;  // empty: robots/<robot>/<robot>.xml
+    std::string scene;                // a name in scenes/ or a path to an .xml file
+    std::string scene_without_bed;
+    std::filesystem::path scene_xml;
+    std::filesystem::path model;      // a complete MJCF file; replaces robot, scene and bed
     std::string bed;
     std::filesystem::path bed_xml;
     bool boost = false;
@@ -566,7 +569,38 @@ inline struct SimulationConfig
     {
         bed_xml = ResolveBed(bed_value, base_dir);
         bed = bed_value;
-        robot_scene = bed_xml.empty() ? flat_scene : std::filesystem::path(kBedScene);
+        scene = bed_xml.empty() ? scene_without_bed : kBedScene;
+    }
+
+    void SetScene(const std::string& value)
+    {
+        scene = scene_without_bed = value;
+        ClearBed();
+    }
+
+    // Turns the names into files of `share_directory`.
+    void ResolveModel(const std::filesystem::path& share_directory)
+    {
+        if (!model.empty())
+        {
+            return;
+        }
+        if (robot_xml.is_relative())
+        {
+            robot_xml = share_directory / "robots" / robot /
+                        (robot_xml.empty() ? std::filesystem::path(robot + ".xml") : robot_xml);
+        }
+        scene_xml = std::filesystem::path(scene).extension() == ".xml"
+                        ? std::filesystem::absolute(scene)
+                        : share_directory / "scenes" / (scene + ".xml");
+        for (const auto& file : {robot_xml, scene_xml})
+        {
+            if (!std::filesystem::is_regular_file(file))
+            {
+                throw std::runtime_error("No such robot or scene: " + file.string());
+            }
+        }
+        BuildSceneXml(robot_xml, scene_xml, bed_xml);  // fail before the window opens
     }
 
     void ClearBed()
@@ -621,9 +655,12 @@ inline struct SimulationConfig
         {
             auto cfg = YAML::LoadFile(filename.string());
             robot = cfg["robot"].as<std::string>();
-            robot_scene = cfg["robot_scene"].as<std::string>();
-            flat_scene = robot_scene;
-            ClearBed();
+            if (cfg["robot_scene"])
+            {
+                throw std::runtime_error("robot_scene is now scene: flat, terrain, bridge or trampoline");
+            }
+            robot_xml = cfg["robot_xml"].as<std::string>("");
+            SetScene(cfg["scene"].as<std::string>());
             if (cfg["bed"])
             {
                 const std::string bed_value = cfg["bed"].as<std::string>();
@@ -667,11 +704,9 @@ inline struct SimulationConfig
             if (!eval_path.empty())
             {
                 const auto eval = YAML::LoadFile(eval_path.string());
-                if (eval["robot_scene"])
+                if (eval["scene"])
                 {
-                    robot_scene = eval["robot_scene"].as<std::string>();
-                    flat_scene = robot_scene;
-                    ClearBed();
+                    SetScene(eval["scene"].as<std::string>());
                 }
                 if (eval["bed"])
                 {
@@ -870,10 +905,14 @@ inline po::variables_map helper(int argc, char** argv, const std::filesystem::pa
         ("config", po::value<std::filesystem::path>(), "Simulator YAML configuration file")
         ("eval", po::value<std::filesystem::path>(),
          "Task overlay YAML applied after --config (path relative to the current directory)")
-        ("robot,r", po::value<std::string>(&config.robot), "Robot type; -r go2")
-        ("scene,s", po::value<std::filesystem::path>(&config.robot_scene), "Robot scene file; -s scene_terrain.xml")
+        ("robot,r", po::value<std::string>(&config.robot), "Robot: go2, g1 or r1")
+        ("robot-xml", po::value<std::filesystem::path>(),
+         "Another model of the robot (default robots/<robot>/<robot>.xml)")
+        ("scene,s", po::value<std::string>(), "Scene: flat, terrain, bridge, trampoline, or a path to an .xml file")
+        ("model", po::value<std::filesystem::path>(),
+         "Complete MJCF file with robot and scene; replaces --robot-xml, --scene and --bed")
         ("bed", po::value<std::string>(),
-         "Trampoline: path to a bed .xml file, or ground for none")
+         "Trampoline: path to a bed .xml file (selects the trampoline scene), or ground for none")
         ("boost", po::value<bool>()->implicit_value(true),
          "Enable simulation-only 2.0x motor envelope (disables 85 A bus_limit and R_batt sag unless overridden)")
         ("depth-camera", po::value<bool>(&config.depth_camera.enabled)->implicit_value(true),
@@ -956,10 +995,6 @@ inline po::variables_map helper(int argc, char** argv, const std::filesystem::pa
         std::cout << desc << std::endl;
         std::exit(0);
     }
-    if (vm.count("bed") && vm.count("scene"))
-    {
-        throw std::runtime_error("Specify at most one of --bed and --scene (-s)");
-    }
     config.load_from_yaml(
         vm.count("config") ? vm["config"].as<std::filesystem::path>() : default_config,
         vm.count("depth-camera") ? std::optional<bool>(vm["depth-camera"].as<bool>())
@@ -972,8 +1007,25 @@ inline po::variables_map helper(int argc, char** argv, const std::filesystem::pa
         vm.count("boost") ? std::optional<bool>(vm["boost"].as<bool>())
                           : std::nullopt);
     po::notify(vm);
-    if (vm.count("scene"))
+    if (vm.count("scene") && vm.count("bed"))
     {
+        config.scene = vm["scene"].as<std::string>();
+    }
+    else if (vm.count("scene"))
+    {
+        config.SetScene(vm["scene"].as<std::string>());
+    }
+    if (vm.count("robot"))
+    {
+        config.robot_xml.clear();
+    }
+    if (vm.count("robot-xml"))
+    {
+        config.robot_xml = std::filesystem::absolute(vm["robot-xml"].as<std::filesystem::path>());
+    }
+    if (vm.count("model"))
+    {
+        config.model = std::filesystem::absolute(vm["model"].as<std::filesystem::path>());
         config.ClearBed();
     }
     if (vm.count("robot") && config.robot != "go2" && !vm.count("motor-curve"))

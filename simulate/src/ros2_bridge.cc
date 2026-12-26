@@ -349,7 +349,7 @@ public:
     }
 
     mode_machine_ =
-        param::config.robot_scene.filename().string().find("23") != std::string::npos ? 4 : 5;
+        param::config.robot_xml.filename().string().find("23") != std::string::npos ? 4 : 5;
     low_state_publisher_ =
         node_->create_publisher<unitree_hg::msg::LowState>("/lowstate", StateQos());
     low_command_subscription_ = node_->create_subscription<unitree_hg::msg::LowCmd>(

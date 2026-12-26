@@ -132,6 +132,7 @@ namespace
   std::unique_ptr<AerialDisturbance> aerial_disturbance;
   std::mutex model_mutex;
   std::mt19937 payload_random;
+  std::filesystem::path basket_mesh;
   std::optional<payload::Sample> current_payload;
   std::atomic_bool physics_failed{false};
   bool reset_frame0_guard = true;
@@ -357,18 +358,18 @@ namespace
     }
     else
     {
-      std::unique_ptr<param::ScopedMjVfs> bed_vfs;
+      std::unique_ptr<param::ScopedMjVfs> scene_vfs;
       const mjVFS* vfs_ptr = nullptr;
-      if (!param::config.bed_xml.empty() &&
-          std::filesystem::path(filename) == param::config.robot_scene)
+      if (param::config.model.empty() &&
+          std::filesystem::path(filename) == param::config.scene_xml)
       {
         try
         {
           const std::string scene_xml =
-              param::BuildBedSceneXml(param::config.robot_scene, param::config.bed_xml);
-          bed_vfs = std::make_unique<param::ScopedMjVfs>();
-          bed_vfs->AddBuffer(filename, scene_xml);
-          vfs_ptr = bed_vfs->get();
+              param::BuildSceneXml(param::config.robot_xml, param::config.scene_xml, param::config.bed_xml);
+          scene_vfs = std::make_unique<param::ScopedMjVfs>();
+          scene_vfs->AddBuffer(filename, scene_xml);
+          vfs_ptr = scene_vfs->get();
         }
         catch (const std::exception& error)
         {
@@ -388,7 +389,7 @@ namespace
           {
             try
             {
-              payload::AddPayloadSlots(spec);
+              payload::AddPayloadSlots(spec, basket_mesh);
             }
             catch (const std::exception& error)
             {
@@ -1265,11 +1266,8 @@ int main(int argc, char **argv)
     param::helper(static_cast<int>(argument_pointers.size()), argument_pointers.data(),
                   share_directory / "config" / "config.yaml");
     payload_random.seed(static_cast<std::uint32_t>(param::config.payload_seed));
-    if (param::config.robot_scene.is_relative())
-    {
-      param::config.robot_scene = share_directory / "unitree_robots" /
-                                  param::config.robot / param::config.robot_scene;
-    }
+    param::config.ResolveModel(share_directory);
+    basket_mesh = share_directory / "robots/payload/basket.obj";
 
     robot_node = std::make_shared<rclcpp::Node>("unitree_mujoco");
     if (param::config.depth_camera.enabled)
@@ -1322,8 +1320,10 @@ int main(int argc, char **argv)
       std::move(platform_ui), &cam, &opt, &pert, /* is_passive = */ false);
 
   // start physics thread
+  const std::filesystem::path& model_file =
+      param::config.model.empty() ? param::config.scene_xml : param::config.model;
   std::thread physicsthreadhandle(
-      &PhysicsThread, sim.get(), param::config.robot_scene.c_str(), !param::config.no_viewer);
+      &PhysicsThread, sim.get(), model_file.c_str(), !param::config.no_viewer);
   if (param::config.no_viewer)
   {
     physicsthreadhandle.join();

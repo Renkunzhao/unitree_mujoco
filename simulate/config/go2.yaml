@@ -1,7 +1,7 @@
 # Go2 robot profile: hardware model, default scene, and depth-camera calibration.
 # Task selection is separate: pass a task overlay with `--eval config/eval_<task>.yaml`.
-robot: "go2"  # Robot name, "go2", "b2", "b2w", "h1", "go2w", "g1"
-robot_scene: "scene.xml" # Robot scene, /unitree_robots/[robot]/scene.xml
+robot: "go2" # go2, g1 or r1
+scene: "flat" # flat, terrain, bridge, trampoline, or a path to an .xml file
 eval: "" # Task overlays are selected with --eval, not stored here.
 no_viewer: false # Keep the interactive viewer; use true for automated runs.
 
@@ -12,7 +12,7 @@ joystick_bits: 16 # Some game controllers may only have 8-bit accuracy
 
 print_scene_information: 1 # Print link, joint and sensors information of robot
 
-enable_elastic_band: 0 # Virtual spring band, used for lifting h1
+enable_elastic_band: 0 # Virtual spring band, used for lifting humanoids
 
 # Physical GO-M8010-6 / 8S Li-ion torque-speed (T-omega) envelope (enabled by default for Go2).
 motor_curve:

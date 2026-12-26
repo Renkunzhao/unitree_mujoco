@@ -1,0 +1,10 @@
+<mujoco model="trampoline">
+  <include file="common.xml"/>
+  <!-- BED: replaced by the --bed file -->
+
+  <option timestep="0.002" solver="PGS" iterations="100" ls_iterations="40" tolerance="1e-6" integrator="implicitfast" cone="elliptic" impratio="100"/>
+
+  <size memory="256M"/>
+
+  <statistic center="0 0 0.35" extent="2.8"/>
+</mujoco>

@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "load_scene.h"
 #include "motor_curve.h"
 #include "param.h"
 
@@ -83,7 +84,7 @@ void TestYamlLoading(const std::filesystem::path& config_path, const std::filesy
   const auto eval_go2_path = config_path.parent_path() / "eval_go2.yaml";
   param::config = param::SimulationConfig{};
   param::config.load_from_yaml(config_path, std::nullopt, eval_go2_path);
-  if (param::config.robot_scene != "scene.xml" || !param::config.bed_xml.empty() ||
+  if (param::config.scene != "flat" || !param::config.bed_xml.empty() ||
       param::config.boost || !param::config.episode_services)
   {
     throw std::runtime_error("Expected eval_go2.yaml default flat ground, boost=false, episode_services=true");
@@ -107,20 +108,20 @@ void TestYamlLoading(const std::filesystem::path& config_path, const std::filesy
     std::string bed_xml;
   };
   for (const BedCase& tc : {
-           BedCase{bed_file, "scene_trampoline.xml", bed_file},
-           BedCase{"ground", "scene.xml", ""},
+           BedCase{bed_file, "trampoline", bed_file},
+           BedCase{"ground", "flat", ""},
        })
   {
     param::config = param::SimulationConfig{};
     param::config.load_from_yaml(
         config_path, std::nullopt, eval_go2_path, tc.bed, std::nullopt);
-    if (param::config.robot_scene != tc.scene ||
+    if (param::config.scene != tc.scene ||
         param::config.bed_xml != tc.bed_xml ||
         param::config.boost)
     {
       throw std::runtime_error(
           "--bed " + tc.bed + " resolved to scene=" +
-          param::config.robot_scene.string() + " bed_xml=" +
+          param::config.scene + " bed_xml=" +
           param::config.bed_xml.string());
     }
     if (!param::config.motor_curve.bus_limit.enabled)
@@ -156,7 +157,7 @@ void TestYamlLoading(const std::filesystem::path& config_path, const std::filesy
   param::config = param::SimulationConfig{};
   param::config.load_from_yaml(
       config_path, std::nullopt, eval_go2_path, bed_file, true);
-  if (param::config.robot_scene != "scene_trampoline.xml" ||
+  if (param::config.scene != "trampoline" ||
       param::config.bed_xml != bed_file ||
       !param::config.boost ||
       !param::config.motor_curve.override_xml_ctrlrange ||
@@ -196,7 +197,7 @@ void TestYamlLoading(const std::filesystem::path& config_path, const std::filesy
   };
 
   run_cli_helper({"--bed", bed_file, "--boost"});
-  if (param::config.robot_scene != "scene_trampoline.xml" ||
+  if (param::config.scene != "trampoline" ||
       param::config.bed_xml != bed_file ||
       !param::config.boost ||
       !param::config.motor_curve.override_xml_ctrlrange ||
@@ -207,12 +208,12 @@ void TestYamlLoading(const std::filesystem::path& config_path, const std::filesy
   CheckNear(param::config.motor_curve.bus_limit.battery_internal_resistance_ohm, 0.0, 1e-9,
             "CLI --boost clears r_batt");
 
-  run_cli_helper({"-s", "scene.xml"});
-  if (param::config.robot_scene != "scene.xml" || !param::config.bed.empty() ||
+  run_cli_helper({"-s", "flat"});
+  if (param::config.scene != "flat" || !param::config.bed.empty() ||
       !param::config.bed_xml.empty() ||
       param::config.boost || !param::config.motor_curve.bus_limit.enabled)
   {
-    throw std::runtime_error("CLI -s scene.xml should clear the bed and keep stock bus");
+    throw std::runtime_error("CLI -s flat should clear the bed and keep stock bus");
   }
   CheckNear(param::config.motor_curve.bus_limit.battery_internal_resistance_ohm, 0.036, 1e-9,
             "CLI -s preserves go2 r_batt");
@@ -297,15 +298,9 @@ void TestReferenceEnvelopePoints()
 }
 
 void TestMujocoStepConsistency(
-    const std::filesystem::path& scene_path, const std::filesystem::path& config_path)
+    const std::filesystem::path& source, const std::filesystem::path& config_path)
 {
-  char error[2048]{};
-  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> m(
-      mj_loadXML(scene_path.c_str(), nullptr, error, sizeof(error)), mj_deleteModel);
-  if (!m)
-  {
-    throw std::runtime_error(std::string("mj_loadXML failed: ") + error);
-  }
+  const ScenePtr m = LoadScene(source / "robots/go2/go2.xml", source / "scenes/flat.xml");
   std::unique_ptr<mjData, decltype(&mj_deleteData)> d(mj_makeData(m.get()), mj_deleteData);
   if (!d)
   {
@@ -436,15 +431,9 @@ double ComputeExpectedBusCurrent(
 }
 
 void TestBusLimitTripAndClamp(
-    const std::filesystem::path& scene_path, const std::filesystem::path& config_path)
+    const std::filesystem::path& source, const std::filesystem::path& config_path)
 {
-  char error[2048]{};
-  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> m(
-      mj_loadXML(scene_path.c_str(), nullptr, error, sizeof(error)), mj_deleteModel);
-  if (!m)
-  {
-    throw std::runtime_error(std::string("mj_loadXML failed: ") + error);
-  }
+  const ScenePtr m = LoadScene(source / "robots/go2/go2.xml", source / "scenes/flat.xml");
   std::unique_ptr<mjData, decltype(&mj_deleteData)> d(mj_makeData(m.get()), mj_deleteData);
   if (!d)
   {
@@ -1055,23 +1044,8 @@ void TestBusLimitTripAndClamp(
   }
 }
 
-void TestBedSceneAssembly(
-    const std::filesystem::path& trampoline_scene_path, const std::filesystem::path& bed)
+void TestBedSceneAssembly(const std::filesystem::path& source, const std::filesystem::path& bed)
 {
-  auto load_bed = [&](const std::string& bed_arg) {
-    const std::string xml = param::BuildBedSceneXml(trampoline_scene_path, param::ResolveBed(bed_arg));
-    param::ScopedMjVfs vfs;
-    vfs.AddBuffer(trampoline_scene_path.string(), xml);
-    char error[2048]{};
-    std::unique_ptr<mjModel, decltype(&mj_deleteModel)> m(
-        mj_loadXML(trampoline_scene_path.c_str(), vfs.get(), error, sizeof(error)), mj_deleteModel);
-    if (!m)
-    {
-      throw std::runtime_error(
-          "VFS mj_loadXML failed for '" + bed_arg + "': " + std::string(error));
-    }
-    return m;
-  };
   auto check_foot_tc = [&](const mjModel* m, double expected_tc, const char* label) {
     const int gid = mj_name2id(m, mjOBJ_GEOM, "FL");
     if (gid < 0)
@@ -1095,7 +1069,7 @@ void TestBedSceneAssembly(
   };
 
   {
-    auto m = load_bed(bed.string());
+    const ScenePtr m = LoadScene(source / "robots/go2/go2.xml", source / "scenes/trampoline.xml", bed);
     if (m->nflex != 1 || m->neq != 1 || m->opt.ls_iterations != 40)
     {
       throw std::runtime_error("Unexpected bed scene nflex, neq, or ls_iterations");
@@ -1106,7 +1080,7 @@ void TestBedSceneAssembly(
 }
 }  // namespace
 
-void TestMechEfficiency(const std::filesystem::path& scene_path, const std::filesystem::path& config_path)
+void TestMechEfficiency(const std::filesystem::path& source, const std::filesystem::path& config_path)
 {
   // Pure formula: eta = 1 is the identity; only motoring (sign(tau) == sign(dq)) is reduced.
   CheckNear(MotorCurveLimiter::ApplyMechEfficiency(10.0, 5.0, 1.0, 0.5), 10.0, 1e-12, "eta=1 identity");
@@ -1119,13 +1093,7 @@ void TestMechEfficiency(const std::filesystem::path& scene_path, const std::file
             -10.0 * (1.0 - 0.2 * std::tanh(0.5)), 1e-12, "motoring slow neg");
 
   // In the limiter: the joint torque written to ctrl is reduced, the bus current is not.
-  char error[2048]{};
-  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> m(
-      mj_loadXML(scene_path.c_str(), nullptr, error, sizeof(error)), mj_deleteModel);
-  if (!m)
-  {
-    throw std::runtime_error(std::string("mj_loadXML failed: ") + error);
-  }
+  const ScenePtr m = LoadScene(source / "robots/go2/go2.xml", source / "scenes/flat.xml");
   std::unique_ptr<mjData, decltype(&mj_deleteData)> d(mj_makeData(m.get()), mj_deleteData);
   param::config = param::SimulationConfig{};
   param::config.load_from_yaml(config_path, std::nullopt, std::nullopt);
@@ -1174,7 +1142,7 @@ int main(int argc, char** argv)
 {
   if (argc < 4)
   {
-    std::fprintf(stderr, "Usage: %s <go2_scene.xml> <go2.yaml> <bed.xml>\n", argv[0]);
+    std::fprintf(stderr, "Usage: %s <source folder> <go2.yaml> <bed.xml>\n", argv[0]);
     return 2;
   }
   try
@@ -1184,7 +1152,7 @@ int main(int argc, char** argv)
     TestMujocoStepConsistency(argv[1], argv[2]);
     TestBusLimitTripAndClamp(argv[1], argv[2]);
     TestMechEfficiency(argv[1], argv[2]);
-    TestBedSceneAssembly(std::filesystem::path(argv[1]).parent_path() / param::kBedScene, argv[3]);
+    TestBedSceneAssembly(argv[1], argv[3]);
     std::printf("PASS motor_curve_test (%s, %s)\n", argv[1], argv[2]);
     return 0;
   }

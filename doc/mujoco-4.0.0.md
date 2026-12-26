@@ -38,7 +38,7 @@ On Linux x86_64 with ROS Jazzy:
 
 - Built `unitree_mujoco` and `unitree_lowlevel`; dynamic linking resolves to
   `libmujoco.so.4.0.0` and the runtime reports `4.0.0`.
-- All 21 `unitree_robots/*/scene*.xml` scenes load and simulate 1000 steps without
+- All 21 robot-scene files of that time (`unitree_robots/*/scene*.xml`) load and simulate 1000 steps without
   MuJoCo warnings, time resets, or non-finite positions/velocities. CTest retains
   this check, including Go2 bridge and trampoline scenes.
 - ROS checks used loopback only and domain 83. Go2 beam, Go2 trampoline, G1 29-DOF,

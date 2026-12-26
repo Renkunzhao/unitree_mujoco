@@ -4,27 +4,25 @@
 ```bash
 pip3 install noise opencv-python numpy 
 ```
-2. Open `terrain_generator.py` and modify the initial configuration at the beginning. Here, we will use the Go2 robot as an example:
+2. Open `terrain_generator.py` and modify the initial configuration at the beginning. The terrain works for every robot:
 ```python
-# Robot directory
-ROBOT = "go2"
 # Input scene file
-INPUT_SCENE_PATH = "./scene.xml"
+INPUT_SCENE_PATH = "../scenes/flat.xml"
 # Output
-OUTPUT_SCENE_PATH = "../unitree_robots/" + ROBOT + "/scene_terrain.xml"
+OUTPUT_SCENE_PATH = "../scenes/terrain.xml"
 ```
 3. Run:
 ```bash
 cd terrain_tool
 python3 ./terrain_generator.py
 ```
-The program will output the terrain scene file to `/unitree_robots/go2/scene_terrain.xml`. Then, you can modify the simulator configuration file `simulate/config.yaml` and set the scene to the newly generated `scene_terrain.xml`:
+The program will output the terrain scene file to `/scenes/terrain.xml`. Then, you can modify the simulator configuration file `simulate/config.yaml` and set the scene to the newly generated `terrain`:
 ```yaml
-robot_scene: "scene_terrain.xml"
+scene: "terrain"
 ```
 If you are using a Python-based simulator, modify `simulate_python/config.py`:
 ```python
-ROBOT_SCENE = "../unitree_robots/" + ROBOT + "/scene_terrain.xml" 
+SCENE = "terrain"
 ```
 After that, run the unitree_mujoco simulator, and you can see the generated terrain.
 # Function Explanation

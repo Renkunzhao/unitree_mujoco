@@ -1,4 +1,7 @@
+import sys
 import time
+from pathlib import Path
+
 import mujoco
 import mujoco.viewer
 from threading import Thread
@@ -9,16 +12,22 @@ from unitree_sdk2py_bridge import UnitreeSdk2Bridge, ElasticBand
 
 import config
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.append(str(ROOT / "scenes"))
+from compose import compose
+
 
 locker = threading.Lock()
 
-mj_model = mujoco.MjModel.from_xml_path(config.ROBOT_SCENE)
+mj_model = mujoco.MjModel.from_xml_string(
+    compose(ROOT / f"robots/{config.ROBOT}/{config.ROBOT}.xml", ROOT / f"scenes/{config.SCENE}.xml")
+)
 mj_data = mujoco.MjData(mj_model)
 
 
 if config.ENABLE_ELASTIC_BAND:
     elastic_band = ElasticBand()
-    if config.ROBOT == "h1" or config.ROBOT == "g1":
+    if config.ROBOT in ("g1", "r1"):
         band_attached_link = mj_model.body("torso_link").id
     else:
         band_attached_link = mj_model.body("base_link").id

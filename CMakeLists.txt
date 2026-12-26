@@ -102,7 +102,7 @@ set_target_properties(unitree_mujoco PROPERTIES
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_custom_target(robot_models ALL
   COMMAND Python3::Interpreter
-    "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/build_from_legged_models.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/robots/build_from_legged_models.py"
   VERBATIM
 )
 
@@ -117,18 +117,24 @@ if(BUILD_TESTING)
   add_executable(scene_smoke test/scene_smoke.cc)
   target_include_directories(scene_smoke PRIVATE simulate/src "${MUJOCO_DIR}/include")
   target_link_libraries(scene_smoke "${MUJOCO_LIBRARY}")
-  file(GLOB scene_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/*/scene*.xml")
-  foreach(scene IN LISTS scene_files)
-    file(RELATIVE_PATH scene_name "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots" "${scene}")
-    string(REPLACE "/" "_" scene_name "${scene_name}")
-    add_test(NAME "scene_${scene_name}" COMMAND scene_smoke "${scene}")
+  foreach(robot go2 g1 r1)
+    foreach(scene flat terrain bridge trampoline)
+      set(bed "")
+      if(scene STREQUAL "trampoline")
+        if(robot STREQUAL "r1")
+          continue() # its unnamed joint defaults also reach the net, which MuJoCo rejects
+        endif()
+        set(bed "${CMAKE_CURRENT_SOURCE_DIR}/test/flex_bed.xml")
+      endif()
+      add_test(
+        NAME "scene_${robot}_${scene}"
+        COMMAND scene_smoke
+          "${CMAKE_CURRENT_SOURCE_DIR}/robots/${robot}/${robot}.xml"
+          "${CMAKE_CURRENT_SOURCE_DIR}/scenes/${scene}.xml"
+          ${bed}
+      )
+    endforeach()
   endforeach()
-  add_test(
-    NAME bed_go2
-    COMMAND scene_smoke --bed
-      "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/go2/scene_trampoline.xml"
-      "${CMAKE_CURRENT_SOURCE_DIR}/test/flex_bed.xml"
-  )
 
   add_executable(motor_curve_test
     test/motor_curve_test.cc
@@ -146,7 +152,7 @@ if(BUILD_TESTING)
   add_test(
     NAME motor_curve_test
     COMMAND motor_curve_test
-      "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/go2/scene.xml"
+      "${CMAKE_CURRENT_SOURCE_DIR}"
       "${CMAKE_CURRENT_SOURCE_DIR}/simulate/config/go2.yaml"
       "${CMAKE_CURRENT_SOURCE_DIR}/test/flex_bed.xml"
   )
@@ -167,9 +173,8 @@ if(BUILD_TESTING)
   add_test(
     NAME aerial_disturbance_test
     COMMAND aerial_disturbance_test
-      "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/go2/scene.xml"
+      "${CMAKE_CURRENT_SOURCE_DIR}"
       "${CMAKE_CURRENT_SOURCE_DIR}/simulate/config/go2.yaml"
-      "${CMAKE_CURRENT_SOURCE_DIR}/unitree_robots/go2/scene_trampoline.xml"
       "${CMAKE_CURRENT_SOURCE_DIR}/test/flex_bed.xml"
   )
 endif()
@@ -185,8 +190,8 @@ install(FILES
   simulate/camera_profiles.yaml
   DESTINATION share/${PROJECT_NAME}/config
 )
-install(DIRECTORY unitree_robots/
-  DESTINATION share/${PROJECT_NAME}/unitree_robots
+install(DIRECTORY robots scenes
+  DESTINATION share/${PROJECT_NAME}
 )
 
 ament_export_dependencies(rosidl_default_runtime)

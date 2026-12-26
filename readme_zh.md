@@ -8,7 +8,8 @@
 ## 目录结构
 - `simulate`: 基于 ROS 2 和 MuJoCo 的 C++ 仿真器（推荐）
 - `simulate_python`: 基于 unitree_sdk2py 和 mujoco (python) 实现的仿真器
-- `unitree_robots`: unitree_sdk2 支持的机器人 mjcf 描述文件
+- `robots`: 每个机器人一个目录（`go2`、`g1`、`r1`），不含场景。`go2.xml` 由脚本生成
+- `scenes`: 不含机器人的环境（`flat`、`terrain`、`bridge`、`trampoline`）
 - `terrain_tool`: 仿真场景地形生成工具
 - `example`: 例程
 
@@ -138,28 +139,27 @@ Go2 模型 `go2.xml` 不在本仓库里，每次编译时由 [legged_models](htt
 `config/go2.yaml`，后者包含硬件模型和相机标定），`--eval` 应用任务覆盖。Go2 使用
 `--config simulate/config/go2.yaml --eval simulate/config/eval_go2.yaml`：平地，原厂电机和电池限制。可选参数：
 
-- `--bed <文件.xml>`：把仓库外的床插入 `scene_trampoline.xml`。文件里只有床，
-  不含机器人和 `<option>`。各机器人只要有这个场景就能用。文件不存在会报错退出；
-  日志记录路径和 `sha1sum`。`test/flex_bed.xml` 是个小示例。
-- `--bed ground`：平地。
+- `--robot <名字>`、`--scene <名字或文件.xml>`：选择机器人和环境，启动时在内存里拼起来，任意组合都不用另写文件。
+  `--robot-xml` 换用该机器人的另一份模型；`--model <文件.xml>` 直接加载一个完整模型。
+- `--bed <文件.xml>`：使用蹦床场景和这张床。文件里只有床，不含机器人和 `<option>`。文件不存在会报错退出；
+  日志记录路径和 `sha1sum`。`test/flex_bed.xml` 是个小示例。`--bed ground` 取消 YAML 里设置的床。
 - `--boost`：电机上限加倍，并关闭电池限制。
 - `--record-video <文件.mp4>`：离屏录制视频，需要 `ffmpeg`。
 - `--aerial-disturbance <配置.yaml>`：每个回合第一次翻转腾空时，对机身施加一次角冲量。字段说明见 `simulate/src/param.h`。
 ```yaml
 # 仿真器加载的机器人名称
-# "go2", "b2", "b2w", "h1"
+# "go2"、"g1" 或 "r1"
 robot: "go2"
 
-# 机器人仿真仿真场景文件
-# 以 go2 为例，指的是/unitree_robots/go2/文件夹下的 scene.xml 文件
-robot_scene: "scene.xml" 
+# 环境：/scenes 下的名字，或 .xml 文件路径
+scene: "flat"
 
 # 是否输出机器人连杆、关节、传感器等信息，1为输出
 print_scene_information: 1
 
 # 是否使用虚拟挂带, 1 为启用
-# 主要用于模拟 H1 机器人初始化挂起的过程 
-enable_elastic_band: 0 # For H1 
+# 主要用于模拟人形机器人初始化时的挂起过程 
+enable_elastic_band: 0 
 ```
 
 ### ROS 2 深度相机
@@ -196,7 +196,7 @@ ros2 run unitree_mujoco unitree_mujoco \
 默认 `config.yaml` 使用 `eval: ""`，不加载任务配置。Beam 任务用
 `--config simulate/config/go2.yaml --eval simulate/config/eval_beam.yaml` 启动。
 YAML 里的 `eval` 字段按该文件所在目录解析；命令行 `--eval` 按当前目录解析，
-也支持绝对路径。`eval_beam.yaml` 集中设置 `robot_scene`、`episode_monitor`、
+也支持绝对路径。`eval_beam.yaml` 集中设置 `scene`、`episode_monitor`、
 `episode_services`、`inertial_gt`、`episode_timeout_s`、`max_payload_count`、
 `payload_mode`、`payload_seed`，以及该任务的 `depth_camera.enabled` 和噪声模型。
 相机标定（外参、型号 profile、frame、topic）留在机器人配置 `config/go2.yaml`。
@@ -231,11 +231,11 @@ source 后的环境决定；以上命令使两者都在 domain 0、`lo` 网卡�
 python 仿真器的配置文件位于 `/simulate_python/config.py` 中：
 ```python
 # 仿真器加载的机器人名称
-# "go2", "b2", "b2w", "h1"
+# "go2"、"g1" 或 "r1"
 ROBOT = "go2" 
 
-# 机器人仿真仿真场景文件
-ROBOT_SCENE = "../unitree_robots/" + ROBOT + "/scene.xml" # Robot scene
+# 环境：/scenes 下的名字，"trampoline" 除外
+SCENE = "flat"
 
 # dds domain id，最好与实物(实物上默认为 0)区分开
 DOMAIN_ID = 1 # Domain id
@@ -250,7 +250,7 @@ JOYSTICK_TYPE = "xbox" # support "xbox" and "switch" gamepad layout
 JOYSTICK_DEVICE = 0 # Joystick number
 
 # 是否使用虚拟挂带, 1 为启用
-# 主要用于模拟 H1 机器人初始化挂起的过程 
+# 主要用于模拟人形机器人初始化时的挂起过程 
 ENABLE_ELASTIC_BAND = False 
 
 # 仿真步长 单位(s)

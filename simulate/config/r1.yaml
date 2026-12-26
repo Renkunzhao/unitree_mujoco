@@ -4,7 +4,7 @@
 # Launch automated headless sim2sim:
 #   ros2 run unitree_mujoco unitree_mujoco --config "$PWD/src/unitree_mujoco/simulate/config/r1.yaml" --no-viewer --no-joystick
 robot: "r1"
-robot_scene: "scene.xml"
+scene: "flat"
 eval: ""
 no_viewer: false
 

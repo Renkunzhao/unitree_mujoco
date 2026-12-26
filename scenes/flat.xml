@@ -1,0 +1,9 @@
+<mujoco model="flat">
+  <include file="common.xml"/>
+
+  <statistic center="0 0 0.3" extent="1.5"/>
+
+  <worldbody>
+    <geom name="floor" size="0 0 0.05" type="plane" material="groundplane"/>
+  </worldbody>
+</mujoco>

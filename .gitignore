@@ -6,4 +6,4 @@
 simulate/mujoco
 .cache/
 # Generated from legged_models on every build.
-unitree_robots/go2/go2.xml
+robots/go2/go2.xml

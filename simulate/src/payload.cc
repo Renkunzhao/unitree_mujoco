@@ -1,5 +1,6 @@
 #include "payload.h"
 
+#include <algorithm>
 #include <array>
 #include <random>
 #include <stdexcept>
@@ -49,6 +50,13 @@ void SetExplicitInertia(
     }
 }
 
+void AddMaterial(mjSpec* spec, const char* name, const std::array<float, 4>& rgba)
+{
+    mjsMaterial* material = mjs_addMaterial(spec, nullptr);
+    SetName(material->element, name);
+    std::copy(rgba.begin(), rgba.end(), material->rgba);
+}
+
 mjsGeom* AddVisualGeom(mjsBody* body, const std::string& name)
 {
     mjsGeom* geom = mjs_addGeom(body, nullptr);
@@ -79,7 +87,7 @@ std::array<double, 3> BoxInertia(
 
 }  // namespace
 
-void AddPayloadSlots(mjSpec* spec)
+void AddPayloadSlots(mjSpec* spec, const std::filesystem::path& basket_mesh)
 {
     if (!spec)
     {
@@ -90,13 +98,11 @@ void AddPayloadSlots(mjSpec* spec)
     {
         throw std::runtime_error("Payload requires a base_link body.");
     }
-    if (!mjs_findElement(spec, mjOBJ_MESH, "basket") ||
-        !mjs_findElement(spec, mjOBJ_MATERIAL, "basket") ||
-        !mjs_findElement(spec, mjOBJ_MATERIAL, "payload"))
-    {
-        throw std::runtime_error(
-            "Payload requires the basket mesh and basket/payload materials.");
-    }
+    mjsMesh* mesh = mjs_addMesh(spec, nullptr);
+    SetName(mesh->element, "basket");
+    mjs_setString(mesh->file, basket_mesh.string().c_str());
+    AddMaterial(spec, "basket", {0.45f, 0.45f, 0.42f, 0.75f});
+    AddMaterial(spec, "payload", {0.15f, 0.22f, 0.3f, 1.0f});
 
     mjsBody* basket = mjs_addBody(base_link, nullptr);
     if (!basket)
