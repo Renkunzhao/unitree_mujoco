@@ -1,0 +1,25 @@
+# Unitree R1 robot profile for unitree_mujoco (2 ms physics, unitree_hg G1Bridge 29-actuator layout).
+# Launch interactive viewer + gamepad:
+#   ros2 run unitree_mujoco unitree_mujoco --config "$PWD/src/unitree_mujoco/simulate/config/r1.yaml"
+# Launch automated headless sim2sim:
+#   ros2 run unitree_mujoco unitree_mujoco --config "$PWD/src/unitree_mujoco/simulate/config/r1.yaml" --no-viewer --no-joystick
+robot: "r1"
+robot_scene: "scene.xml"
+eval: ""
+no_viewer: false
+
+use_joystick: 1
+joystick_type: "xbox"
+joystick_device: "/dev/input/js0"
+joystick_bits: 16
+
+print_scene_information: 1
+
+# Virtual spring hoist (attached to torso_link); use '8' to lower onto feet and '9' to release after START.
+enable_elastic_band: 1
+
+motor_curve:
+  enabled: false
+
+depth_camera:
+  enabled: false
