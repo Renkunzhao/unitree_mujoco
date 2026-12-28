@@ -75,8 +75,8 @@ void TestSpeedCurve(Robot& robot)
            Point{"left_knee", 500.0, 18.6, 55.5}, Point{"left_knee", 500.0, 25.0, 0.0},
            Point{"left_knee", -500.0, 25.0, -131.0}, Point{"left_knee", -500.0, -18.6, -55.5},
            Point{"left_knee", 30.0, 5.0, 30.0},
-           // Two motors in parallel could give more; the joint is limited to 35 N m.
-           Point{"right_ankle_pitch", 500.0, 1.0, 35.0},
+           // Two motors in parallel drive with 2 x 24.8 N m.
+           Point{"right_ankle_pitch", 500.0, 1.0, 49.6},
            Point{"waist_yaw", 500.0, 1.0, 71.0}, Point{"left_elbow", 500.0, 1.0, 24.8}})
   {
     robot.motors.Reset();
