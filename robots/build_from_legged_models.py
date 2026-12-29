@@ -66,6 +66,11 @@ def add_joint_interface(root: ET.Element, names: list[str], efforts: list[float]
     return sensor
 
 
+def sensor_range(limit: float | None) -> dict[str, str]:
+    """The reading of every axis stops at this value; None is no limit."""
+    return {"cutoff": f"{limit:g}"} if limit else {}
+
+
 def add_depth_camera(body: ET.Element) -> None:
     """Placeholders: depth_camera.cc sets the pose and lens from the robot profile."""
     ET.SubElement(body, "camera", name="front_depth_camera", mode="fixed", resolution="1 1")
@@ -180,8 +185,10 @@ def build_g1(models: Path, box_feet: bool = False) -> str:
 
     sensor = add_joint_interface(root, names, efforts)
     ET.SubElement(sensor, "framequat", name="imu_quat", objtype="site", objname="imu_in_pelvis")
-    ET.SubElement(sensor, "gyro", name="imu_gyro", site="imu_in_pelvis")
-    ET.SubElement(sensor, "accelerometer", name="imu_acc", site="imu_in_pelvis")
+    imu = params.get("measured", {}).get("imu_pelvis", {})
+    ET.SubElement(sensor, "gyro", name="imu_gyro", site="imu_in_pelvis", **sensor_range(imu.get("gyro_range")))
+    ET.SubElement(sensor, "accelerometer", name="imu_acc", site="imu_in_pelvis",
+                  **sensor_range(imu.get("accel_range")))
     ET.SubElement(sensor, "framepos", name="frame_pos", objtype="xbody", objname="pelvis")
     ET.SubElement(sensor, "framelinvel", name="frame_vel", objtype="xbody", objname="pelvis")
     torso = {"site": "imu_in_torso"}
