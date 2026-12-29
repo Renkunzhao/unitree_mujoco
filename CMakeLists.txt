@@ -98,7 +98,7 @@ set_target_properties(unitree_mujoco PROPERTIES
   INSTALL_RPATH "$ORIGIN/.."
 )
 
-# go2.xml, g1.xml, g1_box_feet.xml and g1/motors.yaml are not tracked: they come from legged_models on every build.
+# go2.xml, g1.xml, g1_box_feet.xml, g1/motors.yaml and g1/depth_camera.yaml are not tracked: they come from legged_models on every build.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_custom_target(robot_models ALL
   COMMAND Python3::Interpreter

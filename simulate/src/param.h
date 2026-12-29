@@ -861,12 +861,31 @@ inline struct SimulationConfig
 
             validate_motor_curve_config(motor_curve);
 
-            const auto camera = cfg["depth_camera"];
+            YAML::Node camera = cfg["depth_camera"];
             depth_camera.enabled = depth_camera_override
                 ? *depth_camera_override : camera["enabled"].as<bool>();
             if (!depth_camera.enabled)
             {
                 return;
+            }
+            // `camera_file`, relative to the robot config, holds the keys that come from legged_models.
+            if (camera["camera_file"])
+            {
+                const auto file = std::filesystem::absolute(filename).parent_path() /
+                                  camera["camera_file"].as<std::string>();
+                for (const auto& item : YAML::LoadFile(file.string()))
+                {
+                    const auto key = item.first.as<std::string>();
+                    if (key == "noise" && camera[key].IsDefined())
+                    {
+                        continue; // The robot config or the task replaces the noise.
+                    }
+                    if (camera[key])
+                    {
+                        throw std::runtime_error("depth_camera." + key + " is already in " + file.string());
+                    }
+                    camera[key] = item.second;
+                }
             }
             depth_camera.exclude_self = camera["exclude_self"].as<bool>();
             depth_camera.camera_name = camera["camera_name"].as<std::string>();
@@ -876,7 +895,10 @@ inline struct SimulationConfig
             depth_camera.mount.rpy_rad =
                 read_array<3>(camera["mount"]["rpy_rad"], "depth_camera.mount.rpy_rad");
             depth_camera.model = camera["sensor"]["model"].as<std::string>();
-            depth_camera.profile_name = camera["sensor"]["profile"].as<std::string>();
+            // A profile is a name in the catalogue or, from legged_models, the values themselves.
+            YAML::Node profile = camera["sensor"]["profile"];
+            depth_camera.profile_name =
+                profile.IsMap() ? "legged_models" : profile.as<std::string>();
             depth_camera.noise = camera["noise"];
             depth_camera.ros.camera_link_frame_id =
                 camera["ros"]["camera_link_frame_id"].as<std::string>();
@@ -885,17 +907,20 @@ inline struct SimulationConfig
             depth_camera.ros.depth_topic = camera["ros"]["depth_topic"].as<std::string>();
             depth_camera.ros.camera_info_topic = camera["ros"]["camera_info_topic"].as<std::string>();
 
-            const auto catalog = YAML::LoadFile(FindCameraProfiles(filename).string());
-            const auto model = catalog["models"][depth_camera.model];
-            if (!model)
+            if (!profile.IsMap())
             {
-                throw std::runtime_error("unknown depth camera model: " + depth_camera.model);
-            }
-            const auto profile = model["profiles"][depth_camera.profile_name];
-            if (!profile)
-            {
-                throw std::runtime_error(
-                    "unknown depth camera profile: " + depth_camera.model + "/" + depth_camera.profile_name);
+                const auto catalog = YAML::LoadFile(FindCameraProfiles(filename).string());
+                const auto model = catalog["models"][depth_camera.model];
+                if (!model)
+                {
+                    throw std::runtime_error("unknown depth camera model: " + depth_camera.model);
+                }
+                profile.reset(model["profiles"][depth_camera.profile_name]);
+                if (!profile)
+                {
+                    throw std::runtime_error(
+                        "unknown depth camera profile: " + depth_camera.model + "/" + depth_camera.profile_name);
+                }
             }
 
             depth_camera.profile.width = profile["width"].as<int>();

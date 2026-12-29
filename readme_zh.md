@@ -183,9 +183,11 @@ C++ 仿真器可以发布与 `realsense-ros` 相同的校正后深度接口：
 碰撞几何始终不会出现在深度图中。
 
 深度图退化由 `depth_camera.noise` 内联配置，因此每个任务覆盖文件可以携带与训练分布
-匹配的噪声模型。该块使用明确的 `process_order`，支持 `stereo_occlusion`、
-`correlated_dropout` 和 `pixel_dropout`。省略 `depth_camera.noise` 时发布无噪声的
-渲染深度图。
+匹配的噪声模型。该块使用明确的 `process_order`，支持 `stereo_matching`（按双目几何
+计算测不到的像素）、`stereo_occlusion`、
+`correlated_dropout` 和 `pixel_dropout`。把 `depth_camera.noise` 设为 `null` 时
+发布无噪声的渲染深度图。G1 相机的位姿、镜头和噪声来自 `legged_models`，经编译时生成的
+`robots/g1/depth_camera.yaml` 读入；机器人配置或任务覆盖文件里写了 `noise` 时，以后者为准。
 
 <!-- https://realsenseai.com/wp-content/uploads/2025/09/Intel-RealSense-D400-Series-Datasheet-October-2025.pdf P68 Table 3-52 -->
 启用深度相机后，主视窗会在配置的 mount 位姿中心显示一个无碰撞的

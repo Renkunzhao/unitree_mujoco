@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Generate ``go2/go2.xml``, ``g1/g1.xml``, ``g1/g1_box_feet.xml`` and ``g1/motors.yaml`` from the
-shared ``legged_models`` repository.
+"""Generate ``go2/go2.xml``, ``g1/g1.xml``, ``g1/g1_box_feet.xml``, ``g1/motors.yaml`` and
+``g1/depth_camera.yaml`` from the shared ``legged_models`` repository.
 
-``legged_models`` holds the geometry, masses and motor data but no simulator interface. This adds
-the joint friction, the actuators and the sensors read by the ROS 2 bridge, and to Go2 the depth
-camera.
+``legged_models`` holds the geometry, masses, motor and sensor data but no simulator interface. This
+adds the joint friction, the actuators, the depth camera and the sensors read by the ROS 2 bridge.
 
 The files are not tracked by git; every build runs this script. To run it by hand:
 
@@ -67,6 +66,13 @@ def add_joint_interface(root: ET.Element, names: list[str], efforts: list[float]
     return sensor
 
 
+def add_depth_camera(body: ET.Element) -> None:
+    """Placeholders: depth_camera.cc sets the pose and lens from the robot profile."""
+    ET.SubElement(body, "camera", name="front_depth_camera", mode="fixed", resolution="1 1")
+    ET.SubElement(body, "geom", name="front_depth_camera_visual", type="box", size="0.0125 0.045 0.0125",
+                  contype="0", conaffinity="0", group="1", rgba="0 0 0 0")
+
+
 def origin(models: Path, folder: str) -> str:
     def git(*command: str) -> str:
         return subprocess.run(["git", "-C", str(models), *command, "--", folder],
@@ -88,10 +94,7 @@ def build_go2(models: Path) -> str:
     root.find("compiler").set("meshdir", str(source / "meshes"))
     base = root.find(".//body[@name='base_link']")
     base.set("pos", START_POSITION)
-    # Placeholders: depth_camera.cc sets the pose and lens from the robot profile.
-    ET.SubElement(base, "camera", name="front_depth_camera", mode="fixed", resolution="1 1")
-    ET.SubElement(base, "geom", name="front_depth_camera_visual", type="box", size="0.0125 0.045 0.0125",
-                  contype="0", conaffinity="0", group="1", rgba="0 0 0 0")
+    add_depth_camera(base)
     root.find(".//default[@class='foot']/geom").attrib.update(FOOT_CONTACT)
 
     for name, joint in params["joints"].items():
@@ -141,6 +144,14 @@ def build_g1(models: Path, box_feet: bool = False) -> str:
     # The joint sensors added below have to come first.
     for sensor in root.findall("sensor"):
         root.remove(sensor)
+
+    camera = params["sensors"]["depth_camera"]
+    torso = root.find(f".//body[@name='{camera['parent']}']")
+    add_depth_camera(torso)
+    # The real chest is larger than its mesh. Group 4 is seen by the depth camera only.
+    shell = {key: " ".join(f"{v:g}" for v in value) for key, value in camera["chest_shell"].items()}
+    ET.SubElement(torso, "geom", name="chest_shell", type="ellipsoid", pos=shell["xyz"], size=shell["semi_axes"],
+                  contype="0", conaffinity="0", group="4", mass="0")
 
     if box_feet:
         for side in ("left", "right"):
@@ -225,6 +236,36 @@ def build_g1_motors(models: Path) -> str:
     return f"# {origin(models, 'unitree_g1')}\n" + yaml.dump(curve, Dumper=NoAliases, sort_keys=False)
 
 
+def build_g1_depth_camera(models: Path) -> str:
+    """The `camera_file` of the simulator's depth_camera. The robot publishes the stream of the camera at
+    60 Hz after decimation by two."""
+    params = yaml.safe_load((models / "unitree_g1" / "params.yaml").read_text())
+    camera = params["sensors"]["depth_camera"]
+    lens = camera["intrinsics"]
+    profile = {"width": lens["width"] // 2, "height": lens["height"] // 2, "fps": 60.0, "depth_scale_m": 0.001}
+    profile |= {key: lens[key] / 2 for key in ("fx", "fy", "cx", "cy")}
+    profile |= {"distortion_model": "plumb_bob", "distortion": [0.0] * 5}
+    # Pixels without a reading: those that the two imagers cannot match, patches and single pixels.
+    ranges = yaml.safe_load((models / "unitree_g1" / "randomization.yaml").read_text())["depth_camera"]
+    holes = ranges["holes"]
+    noise = {
+        "seed": 42,
+        "process_order": ["stereo_matching", "correlated_dropout", "pixel_dropout"],
+        "stereo_matching": {"baseline_m": camera["baseline"], "min_range_m": camera["min_range"],
+                            "window_px": round(sum(ranges["matching_window"]) / 2)},
+        "correlated_dropout": {"cell_size_px": holes["cell"], "threshold_std": holes["threshold"],
+                               "temporal_correlation": holes["correlation"]},
+        "pixel_dropout": {"probability": ranges["pixel_loss"]},
+    }
+    config = {
+        "parent_frame": camera["parent"],
+        "mount": {"position_m": camera["xyz"], "rpy_rad": camera["rpy"]},
+        "sensor": {"model": "d435i", "profile": profile},
+        "noise": noise,
+    }
+    return f"# {origin(models, 'unitree_g1')}\n" + yaml.safe_dump(config, sort_keys=False)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("legged_models", type=Path, nargs="?")
@@ -233,7 +274,8 @@ def main() -> None:
     models = find_models(args.legged_models)
     for file, build in (("go2/go2.xml", build_go2), ("g1/g1.xml", build_g1),
                         ("g1/g1_box_feet.xml", lambda models: build_g1(models, box_feet=True)),
-                        ("g1/motors.yaml", build_g1_motors)):
+                        ("g1/motors.yaml", build_g1_motors),
+                        ("g1/depth_camera.yaml", build_g1_depth_camera)):
         path, text = args.out / file, build(models)
         if not path.exists() or path.read_text() != text:
             path.parent.mkdir(parents=True, exist_ok=True)

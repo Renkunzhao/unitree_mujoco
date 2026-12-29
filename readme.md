@@ -202,9 +202,12 @@ always excluded from the depth image.
 
 Depth image artifacts are configured inline by `depth_camera.noise`, so each task
 overlay can carry the noise model that matches its training distribution. The
-block uses an explicit `process_order` and supports `stereo_occlusion`,
-`correlated_dropout`, and `pixel_dropout`. Omit `depth_camera.noise` to publish
-clean rendered depth.
+block uses an explicit `process_order` and supports `stereo_matching` (pixels that
+stereo geometry cannot measure), `stereo_occlusion`,
+`correlated_dropout`, and `pixel_dropout`. Set `depth_camera.noise` to `null` to
+publish clean rendered depth. The pose, lens and noise of the G1 camera come from
+`legged_models` through the generated `robots/g1/depth_camera.yaml`; a `noise` in the
+robot config or the task overlay replaces the one from that file.
 
 <!-- https://realsenseai.com/wp-content/uploads/2025/09/Intel-RealSense-D400-Series-Datasheet-October-2025.pdf P68 Table 3-52 -->
 When the depth camera is enabled, the main viewer shows a non-colliding

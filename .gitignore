@@ -10,3 +10,4 @@ robots/go2/go2.xml
 robots/g1/g1.xml
 robots/g1/g1_box_feet.xml
 robots/g1/motors.yaml
+robots/g1/depth_camera.yaml

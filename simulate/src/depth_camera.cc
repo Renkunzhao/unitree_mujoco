@@ -32,6 +32,7 @@ namespace
 {
 constexpr double kPi = 3.14159265358979323846;
 constexpr int kCameraVisualGeomGroup = 1;
+constexpr int kCameraOnlyGeomGroup = 4;
 // D435/D435i nominal depth, width, and height: 25 x 90 x 25 mm.
 constexpr std::array<mjtNum, 3> kD435iHalfSizeM{0.0125, 0.045, 0.0125};
 constexpr std::array<float, 4> kD435iRgba{0.05f, 0.75f, 0.95f, 1.0f};
@@ -472,6 +473,8 @@ void DepthCameraPublisher::RenderingLoop()
     render_option_.geomgroup[2] = 0;
   }
   render_option_.geomgroup[3] = 0;
+  // Parts of the robot that only the camera sees, such as the chest shell of the G1.
+  render_option_.geomgroup[kCameraOnlyGeomGroup] = !config_.exclude_self;
   for (int i = 0; i < mjNGROUP; ++i)
   {
     render_option_.sitegroup[i] = 0;
