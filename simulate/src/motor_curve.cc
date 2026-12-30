@@ -117,6 +117,19 @@ BusLimitAction MotorCurveLimiter::ParseBusAction(const std::string& action)
   throw std::runtime_error("unsupported motor_curve.bus_limit.action: " + action);
 }
 
+std::vector<param::DampingScale> DampingScales(const mjModel* model, const param::MotorCurveConfig& config)
+{
+  std::vector<param::DampingScale> scales(static_cast<std::size_t>(model->nu));
+  if (config.enabled && config.mode == "drive_brake")
+  {
+    for (int i = 0; i < model->nu; ++i)
+    {
+      scales[i] = ResolveJointConfig(model, model->actuator_trnid[2 * i], config).damping_scale;
+    }
+  }
+  return scales;
+}
+
 MotorCurveLimiter MotorCurveLimiter::FromModel(
     mjModel* model, const param::MotorCurveConfig& config)
 {

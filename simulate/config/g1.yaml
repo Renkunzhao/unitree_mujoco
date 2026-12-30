@@ -20,9 +20,9 @@ print_scene_information: 1
 # Virtual spring hoist (attached to torso_link); use '8' to lower onto feet and '9' to release.
 enable_elastic_band: 1
 
-# Torque-speed limits, voltage sag and the battery's protective shutdown. The motors of each joint
-# and the battery come from legged_models. Current limits: 85 A discharging or 10 A charging for
-# 0.1 s. `--motor-curve=false` turns all of it off.
+# Torque-speed limits, voltage sag and the battery's protective shutdown, and the damping of ankles and
+# waist, which is not the commanded kd. The motors of each joint and the battery come from legged_models.
+# Current limits: 85 A discharging or 10 A charging for 0.1 s. `--motor-curve=false` turns all of it off.
 motor_curve:
   enabled: true
   mode: "drive_brake"

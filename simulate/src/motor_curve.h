@@ -71,6 +71,10 @@ struct MotorActuatorSpec
   double loss_coefficient = -1.0;
 };
 
+// The factor on the commanded kd of every actuator (see param::DampingScale); 1 where the motor curve is
+// switched off or has none.
+std::vector<param::DampingScale> DampingScales(const mjModel* model, const param::MotorCurveConfig& config);
+
 // Enforces physical DC-motor torque-speed (T-omega) limits and whole-robot DC-bus
 // current limits at every physics step using instantaneous joint velocities
 // (data->qvel) right before mj_step / mj_forward.

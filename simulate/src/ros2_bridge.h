@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <vector>
 
 #include <mujoco/mujoco.h>
 #include <rclcpp/rclcpp.hpp>
@@ -54,6 +55,7 @@ protected:
   mjModel* model_;
   mjData* data_;
   int num_motor_ = 0;
+  std::vector<param::DampingScale> damping_scales_;
 
   int imu_quaternion_address_ = -1;
   int imu_gyroscope_address_ = -1;

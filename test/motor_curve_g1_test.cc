@@ -77,7 +77,9 @@ void TestSpeedCurve(Robot& robot)
            Point{"left_knee", 30.0, 5.0, 30.0},
            // Two motors in parallel drive with 2 x 24.8 N m.
            Point{"right_ankle_pitch", 500.0, 1.0, 49.6},
-           Point{"waist_yaw", 500.0, 1.0, 71.0}, Point{"left_elbow", 500.0, 1.0, 24.8}})
+           Point{"waist_yaw", 500.0, 1.0, 71.0}, Point{"left_elbow", 500.0, 1.0, 24.8},
+           // Measured on the robot.
+           Point{"waist_pitch", 500.0, 1.0, 70.0}, Point{"waist_pitch", -500.0, 1.0, -70.0}})
   {
     robot.motors.Reset();
     robot.Clear();
@@ -93,13 +95,49 @@ void TestBatteryCurrent(Robot& robot)
   robot.Clear();
   robot.Set("left_knee", 60.0, 4.0);
   robot.Set("right_ankle_pitch", 20.0, -2.0);
+  robot.Set("left_elbow", 10.0, 0.0);
   robot.motors.Apply(robot.data.get());
   const auto& battery = robot.motors.last_telemetry();
   const double power = 96.0 + 60.0 * 4.0 + 0.0305 * 60.0 * 60.0  // one N7520-22.5
-                       - 20.0 * 2.0 + 0.154 / 2.0 * 20.0 * 20.0;  // two N5020 in parallel
+                       - 20.0 * 2.0 + 0.154 / 2.0 * 20.0 * 20.0  // two N5020 in parallel
+                       + 0.364 * 10.0 * 10.0;  // one N5020 of an arm, as measured
   CheckNear(battery.total_power_w, power, 1e-6, "power");
   CheckNear(battery.voltage_v * battery.total_current_a, power, 1e-6, "voltage times current");
   CheckNear(battery.voltage_v, 54.6 - 0.096 * battery.total_current_a, 1e-6, "voltage sag");
+}
+
+void TestDamping(const Robot& robot)
+{
+  const auto scales = DampingScales(robot.model.get(), param::config.motor_curve);
+  Check(scales.size() == 29, "every motor has a factor");
+  struct Point
+  {
+    const char* joint;
+    double angle, expected;
+  };
+  for (const Point& p : {
+           Point{"left_ankle_pitch", 0.0, 1.5}, Point{"right_ankle_pitch", -0.5, 1.5 + 0.5 * 1.243},
+           // The factor stays the same beyond the measured angles.
+           Point{"left_ankle_pitch", -0.87, 1.5 + 0.698 * 1.243},
+           Point{"left_ankle_pitch", 0.52, 1.5 - 0.384 * 1.243},
+           Point{"right_ankle_roll", 0.2, 0.55}, Point{"waist_pitch", 0.3, 1.58 + 0.3 * 0.802},
+           Point{"waist_roll", -0.1, 0.6}, Point{"waist_yaw", 1.0, 1.0}, Point{"left_knee", 1.0, 1.0}})
+  {
+    CheckNear(scales[robot.Actuator(p.joint)](p.angle), p.expected, 1e-9, std::string(p.joint) + " damping");
+  }
+  auto off = param::config.motor_curve;
+  off.enabled = false;
+  for (const auto& scale : DampingScales(robot.model.get(), off))
+  {
+    Check(scale(0.3) == 1.0, "no factor without the motor curve");
+  }
+}
+
+void TestHands(const Robot& robot)
+{
+  // The hands are 0.4802 kg each, 0.31 kg more than those of the maker's model.
+  CheckNear(mj_getTotalmass(robot.model.get()), 37.35, 0.005, "mass");
+  Check(mj_name2id(robot.model.get(), mjOBJ_GEOM, "left_hand_rail1_collision") >= 0, "the hands have rails");
 }
 
 // Returns the number of 2 ms steps until the battery trips, or -1.
@@ -150,6 +188,8 @@ int main(int argc, char** argv)
     TestSpeedCurve(robot);
     TestBatteryCurrent(robot);
     TestTrips(robot);
+    TestDamping(robot);
+    TestHands(robot);
     std::printf("PASS motor_curve_g1_test\n");
     return 0;
   }

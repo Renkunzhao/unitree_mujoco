@@ -11,6 +11,9 @@ The files are not tracked by git; every build runs this script. To run it by han
 
 Without a path it uses $LEGGED_MODELS_DIR, then a ``legged_models`` folder next to this repository
 or next to one of its parent folders.
+
+G1 follows a real robot: its hands, and what was measured on it (``measured`` in its ``params.yaml``) in
+place of the maker's values. Set $G1_HAND for other hands.
 """
 
 import argparse
@@ -30,6 +33,10 @@ FOOT_CONTACT = {"solref": "0.01 1", "solimp": "0.9 0.99 0.001 0.5 2"}
 # G1 joints with dry friction creep under loads that should not move them, unless this constraint
 # is stiffer than MuJoCo's default. Values from the README of legged_models/unitree_g1.
 FRICTION_CONSTRAINT = {"solreffriction": "0.01 1", "solimpfriction": "0.99 0.999 0.001 0.5 2"}
+
+# The hands that G1 wears: the end of a file name in legged_models/unitree_g1/xml, or rubber_hand for the
+# file without one. These are the bases of Dex1-1 grippers without fingers, weighed.
+HAND = "dex1_base_measured"
 
 # Soles of G1 on a trampoline. MuJoCo misses some contacts between the model's own mesh soles and the
 # triangles of a net, so that a foot can fall through it; a box does not have this problem. Its heel is
@@ -140,11 +147,15 @@ def build_go2(models: Path) -> str:
     return to_text(root, models, "unitree_go2")
 
 
-def build_g1(models: Path, box_feet: bool = False) -> str:
+def build_g1(models: Path, hand: str, box_feet: bool = False) -> str:
     source = models / "unitree_g1"
     params = yaml.safe_load((source / "params.yaml").read_text())
     ranges = yaml.safe_load((source / "randomization.yaml").read_text())["joints"]
-    root = ET.parse(source / "xml" / "g1_29dof_mode_15.xml").getroot()
+    measured_effort = params["measured"]["effort"]
+    file = source / "xml" / ("g1_29dof_mode_15" + ("" if hand == "rubber_hand" else f"_{hand}") + ".xml")
+    if not file.is_file():
+        raise SystemExit(f"no G1 with the hands {hand!r}: {file} not found")
+    root = ET.parse(file).getroot()
     root.find("compiler").set("meshdir", str(source / "meshes"))
     # The joint sensors added below have to come first.
     for sensor in root.findall("sensor"):
@@ -181,11 +192,11 @@ def build_g1(models: Path, box_feet: bool = False) -> str:
         node.set("damping", f"{sum(ranges['viscous_friction'][group]) / 2:g}")
         node.attrib.update(FRICTION_CONSTRAINT)
         names.append(name)
-        efforts.append(joint["effort"])
+        efforts.append(measured_effort.get(part, joint["effort"]))
 
     sensor = add_joint_interface(root, names, efforts)
     ET.SubElement(sensor, "framequat", name="imu_quat", objtype="site", objname="imu_in_pelvis")
-    imu = params.get("measured", {}).get("imu_pelvis", {})
+    imu = params["measured"]["imu_pelvis"]
     ET.SubElement(sensor, "gyro", name="imu_gyro", site="imu_in_pelvis", **sensor_range(imu.get("gyro_range")))
     ET.SubElement(sensor, "accelerometer", name="imu_acc", site="imu_in_pelvis",
                   **sensor_range(imu.get("accel_range")))
@@ -202,22 +213,27 @@ def build_g1(models: Path, box_feet: bool = False) -> str:
 
 
 def build_g1_motors(models: Path) -> str:
-    """The `motors_file` of the simulator's motor_curve: one entry per joint, and the battery."""
+    """The `motors_file` of the simulator's motor_curve: one entry per joint, and the battery. The measured
+    joint losses are left out: with them, simulated jumps get farther from the real ones."""
     params = yaml.safe_load((models / "unitree_g1" / "params.yaml").read_text())
+    measured = params["measured"]
     battery = params["battery"]
     if battery["discharge_duration"] != battery["regen_duration"]:
         raise SystemExit("the simulator has one trip duration for discharge and regeneration")
     joints = {}
     for part, joint in params["joints"].items():
         motor, count = params["motors"][joint["motor"]], joint["motor_count"]
+        drive, brake = (min(joint["effort"], count * motor[f"torque_{k}"]) for k in ("drive", "brake"))
         curve = {
-            "drive_torque": min(joint["effort"], count * motor["torque_drive"]),
-            "brake_torque": min(joint["effort"], count * motor["torque_brake"]),
+            "drive_torque": measured["effort"].get(part, drive),
+            "brake_torque": measured["effort"].get(part, brake),
             "full_torque_speed": motor["speed_full_torque"],
             "no_load_speed": motor["speed_no_load"],
             # Motors in parallel share the torque. Unmeasured motors count as lossless.
-            "loss_coefficient": (motor["loss_coefficient"] or 0.0) / count,
+            "loss_coefficient": measured["loss_coefficient"].get(part, motor["loss_coefficient"] or 0.0) / count,
         }
+        if part in measured["kd_scale"]:
+            curve["damping_scale"] = measured["kd_scale"][part]
         for side in ("",) if part.startswith("waist") else ("left_", "right_"):
             joints[f"{side}{part}_joint"] = curve
     curve = {
@@ -276,11 +292,13 @@ def build_g1_depth_camera(models: Path) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("legged_models", type=Path, nargs="?")
+    parser.add_argument("--hand", default=os.environ.get("G1_HAND") or HAND, help="hands of G1 (default: %(default)s)")
     parser.add_argument("--out", type=Path, default=HERE, help="folder that receives the generated files")
     args = parser.parse_args()
     models = find_models(args.legged_models)
-    for file, build in (("go2/go2.xml", build_go2), ("g1/g1.xml", build_g1),
-                        ("g1/g1_box_feet.xml", lambda models: build_g1(models, box_feet=True)),
+    for file, build in (("go2/go2.xml", build_go2),
+                        ("g1/g1.xml", lambda models: build_g1(models, args.hand)),
+                        ("g1/g1_box_feet.xml", lambda models: build_g1(models, args.hand, box_feet=True)),
                         ("g1/motors.yaml", build_g1_motors),
                         ("g1/depth_camera.yaml", build_g1_depth_camera)):
         path, text = args.out / file, build(models)

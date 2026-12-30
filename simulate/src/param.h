@@ -100,6 +100,21 @@ struct MotorGroupCurveConfig
     double kt = 0.0;
 };
 
+// What becomes of a commanded kd at a joint, as a factor that depends on its angle. The ankles and the
+// waist of G1 have two motors behind linkages each, and their damping is not the kd of the command.
+struct DampingScale
+{
+    double offset = 1.0;
+    double slope = 0.0;              // per rad
+    double range_lo = -HUGE_VAL;     // outside of the range the factor stays what it is at its ends
+    double range_hi = HUGE_VAL;
+
+    double operator()(double angle) const
+    {
+        return slope == 0.0 ? offset : offset + slope * std::clamp(angle, range_lo, range_hi);
+    }
+};
+
 // One joint of the "drive_brake" mode, as the training repositories model it.
 struct MotorJointCurveConfig
 {
@@ -108,6 +123,7 @@ struct MotorJointCurveConfig
     double no_load_speed = 0.0;      // ... then falling linearly to zero here
     double brake_torque = 0.0;       // against the motion, at any speed
     double loss_coefficient = 0.0;   // heat over squared torque: resistance / kt^2, W/(N m)^2
+    DampingScale damping_scale;
 };
 
 struct BusLimitConfig
@@ -270,10 +286,21 @@ inline void load_motor_curve_yaml(
         for (const auto& item : node["joints"])
         {
             const YAML::Node& joint = item.second;
+            DampingScale damping;
+            if (const YAML::Node scale = joint["damping_scale"])
+            {
+                damping.offset = scale["offset"].as<double>();
+                damping.slope = scale["slope"].as<double>();
+                if (const YAML::Node range = scale["range"]; range && !range.IsNull())
+                {
+                    damping.range_lo = range[0].as<double>();
+                    damping.range_hi = range[1].as<double>();
+                }
+            }
             curve.joints[item.first.as<std::string>()] = {
                 joint["drive_torque"].as<double>(), joint["full_torque_speed"].as<double>(),
                 joint["no_load_speed"].as<double>(), joint["brake_torque"].as<double>(),
-                joint["loss_coefficient"].as<double>()};
+                joint["loss_coefficient"].as<double>(), damping};
         }
     }
     if (node["enabled"])
@@ -412,6 +439,12 @@ inline void validate_motor_curve_config(const MotorCurveConfig& curve)
                 joint.no_load_speed + joint.loss_coefficient))
         {
             throw std::runtime_error("motor_curve.joints." + name + " has invalid values");
+        }
+        const DampingScale& damping = joint.damping_scale;
+        if (!(damping.range_lo < damping.range_hi) || !(damping(-HUGE_VAL) >= 0.0) ||
+            !(damping(HUGE_VAL) >= 0.0) || !std::isfinite(damping(-HUGE_VAL) + damping(HUGE_VAL)))
+        {
+            throw std::runtime_error("motor_curve.joints." + name + ".damping_scale has invalid values");
         }
     }
     if (!std::isfinite(curve.nominal_voltage_v) || curve.nominal_voltage_v <= 0.0 ||

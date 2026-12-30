@@ -87,13 +87,17 @@ std::uint32_t MessageCrc(const Message& message)
 
 template <typename Command>
 void ApplyMotorCommand(
-    const Command& command, int motor_count, int sensor_stride, const mjData* data, mjtNum* control)
+    const Command& command, const std::vector<param::DampingScale>& damping_scales, const mjData* data,
+    mjtNum* control)
 {
-  for (int i = 0; i < motor_count; ++i)
+  const std::size_t motor_count = damping_scales.size();
+  for (std::size_t i = 0; i < motor_count; ++i)
   {
     const auto& motor = command.motor_cmd[i];
-    control[i] = motor.tau + motor.kp * (motor.q - data->sensordata[i]) +
-                 motor.kd * (motor.dq - data->sensordata[i + sensor_stride]);
+    const double q = data->sensordata[i];
+    const double dq = data->sensordata[i + motor_count];
+    control[i] = motor.tau + motor.kp * (motor.q - q) +
+                 motor.kd * damping_scales[i](q) * (motor.dq - dq);
   }
 }
 
@@ -151,7 +155,7 @@ public:
       }
       command = low_command_;
     }
-    ApplyMotorCommand(command, num_motor_, num_motor_, data_, data_->ctrl);
+    ApplyMotorCommand(command, damping_scales_, data_, data_->ctrl);
   }
 
   void CaptureState() override
@@ -378,7 +382,7 @@ public:
       }
       command = low_command_;
     }
-    ApplyMotorCommand(command, num_motor_, num_motor_, data_, data_->ctrl);
+    ApplyMotorCommand(command, damping_scales_, data_, data_->ctrl);
   }
 
   void CaptureState() override
@@ -482,7 +486,8 @@ private:
 }  // namespace
 
 Ros2BridgeBase::Ros2BridgeBase(rclcpp::Node::SharedPtr node, mjModel* model, mjData* data)
-    : node_(std::move(node)), model_(model), data_(data), num_motor_(model->nu)
+    : node_(std::move(node)), model_(model), data_(data), num_motor_(model->nu),
+      damping_scales_(DampingScales(model, param::config.motor_curve))
 {
   if (model_->nsensordata < 3 * num_motor_)
   {

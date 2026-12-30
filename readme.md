@@ -141,6 +141,13 @@ The models `go2.xml` and `g1.xml` (29 joints) are not in this repository. Every 
 [legged_models](https://github.com/Renkunzhao/legged_models), so clone that next to this repository or set
 `LEGGED_MODELS_DIR`; the build fails without it. Edit the models there, never the generated files.
 
+G1 follows a real robot. It wears the bases of Dex1-1 grippers without fingers, 0.48 kg each. Set `G1_HAND` when
+building for other hands: `rubber_hand` for the maker's, or the end of another file name in
+`legged_models/unitree_g1/xml`. Where `params.yaml` has values measured on the robot, they replace the maker's: the
+torque limit of waist pitch, the heat of the arm motors, and the damping of ankles and waist. Two motors behind
+linkages drive each of those, and the damping of the joint is not the `kd` of the command but a multiple of it that
+depends on the angle. At time steps of 2 ms, ankle pitch vibrates if the command asks for a `kd` above 4.
+
 For G1 on a trampoline, add `--robot-xml <path to robots/g1/g1_box_feet.xml>` to `--bed`. It is `g1.xml` with
 boxes as soles; the mesh soles of `g1.xml` can fall through the net.
 
@@ -148,7 +155,8 @@ boxes as soles; the mesh soles of `g1.xml` can fall through the net.
 of all motors after sustained overcurrent. `go2.yaml` describes the Go2 motors in two groups. `g1.yaml` uses the
 mode `drive_brake` with one entry per joint, read from `robots/g1/motors.yaml`, which every build generates from
 `legged_models`. Its battery and heat coefficients were measured on the robot while walking, up to 12.7 A; the
-torque-speed curve does not follow the battery voltage. Switch it off with `--motor-curve=false`.
+torque-speed curve does not follow the battery voltage. Switch it off with `--motor-curve=false`; then the damping
+is the `kd` of the command, too.
 
 Task selection is separate from the robot profile: `--config` selects the robot
 (default `config.yaml`, or `config/go2.yaml` for the Go2 hardware model and camera
