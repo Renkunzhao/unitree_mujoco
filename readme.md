@@ -144,9 +144,11 @@ The models `go2.xml` and `g1.xml` (29 joints) are not in this repository. Every 
 G1 follows a real robot. It wears the bases of Dex1-1 grippers without fingers, 0.48 kg each. Set `G1_HAND` when
 building for other hands: `rubber_hand` for the maker's, or the end of another file name in
 `legged_models/unitree_g1/xml`. Where `params.yaml` has values measured on the robot, they replace the maker's: the
-torque limit of waist pitch, the heat of the arm motors, and the damping of ankles and waist. Two motors behind
-linkages drive each of those, and the damping of the joint is not the `kd` of the command but a multiple of it that
-depends on the angle. At time steps of 2 ms, ankle pitch vibrates if the command asks for a `kd` above 4.
+torque limit of waist pitch, the heat of the arm motors, and the damping of the joints. That is not the `kd` of the
+command but a multiple of it. Joints with one motor have a constant one: 0.92 for hips, knees and waist yaw, 0.86 for
+shoulders, elbows and wrist roll. Two motors behind linkages drive pitch and roll of ankles and waist; there, the
+multiple for pitch depends on the angle. At time steps of 2 ms, ankle pitch vibrates if the command asks for a `kd`
+above 4.
 
 For G1 on a trampoline, add `--robot-xml <path to robots/g1/g1_box_feet.xml>` to `--bed`. It is `g1.xml` with
 boxes as soles; the mesh soles of `g1.xml` can fall through the net.
