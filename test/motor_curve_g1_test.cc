@@ -121,7 +121,10 @@ void TestDamping(const Robot& robot)
            Point{"left_ankle_pitch", -0.87, 1.5 + 0.698 * 1.243},
            Point{"left_ankle_pitch", 0.52, 1.5 - 0.384 * 1.243},
            Point{"right_ankle_roll", 0.2, 0.55}, Point{"waist_pitch", 0.3, 1.58 + 0.3 * 0.802},
-           Point{"waist_roll", -0.1, 0.6}, Point{"waist_yaw", 1.0, 1.0}, Point{"left_knee", 1.0, 1.0}})
+           Point{"waist_roll", -0.1, 0.6},
+           // Joints with one motor.
+           Point{"waist_yaw", 1.0, 0.92}, Point{"left_knee", 1.0, 0.92}, Point{"left_elbow", 1.0, 0.86},
+           Point{"left_wrist_yaw", 1.0, 1.0}})
   {
     CheckNear(scales[robot.Actuator(p.joint)](p.angle), p.expected, 1e-9, std::string(p.joint) + " damping");
   }
